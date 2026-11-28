@@ -86,19 +86,24 @@ def _calibration(
 def _chain_conversion(
     old_unit: u.UnitBase,
     new_unit: u.UnitBase,
+    variable: xr.DataArray,
+    label: str,
     wavelength: xr.DataArray,
     pair_energy: xr.DataArray | None,
     gain: xr.DataArray | None,
 ) -> tuple[u.Quantity, tuple[str, ...]]:
     """
-    The factor of `_detector_chain_factor` at ``wavelength`` (Angstrom) and its
-    dimensions:
+    The factor of `_detector_chain_factor` for ``variable`` and the dimensions it is on.
 
-    those of the wavelength, the pair energy (eV / electron) and the gain (electron /
-    DN), which are paired by dimension name.
+    The wavelength (Angstrom), the pair energy (eV / electron) and the gain (electron /
+    DN) are paired by dimension name, and each must lie along dimensions of
+    ``variable``: one that does not would add its dimension to the result.
     """
     given = {"pair_energy": pair_energy, "gain": gain}
     wavelength, *rest = xr.broadcast(wavelength, *(array for array in given.values() if array is not None))
+    if beside := sorted(set(wavelength.dims) - set(variable.dims)):
+        msg = f"the wavelength, gain or pair_energy lies along {beside}, which {label} does not have"
+        raise ValueError(msg)
     on = dict(zip((name for name, array in given.items() if array is not None), rest, strict=True))
     photon_energy = (const.h * const.c / (wavelength.values * u.AA)).to(u.erg) / u.ph
     factor = _detector_chain_factor(
@@ -144,9 +149,11 @@ def transform_response_units(
     from per steradian to per detector pixel, as ``new_units`` requires.
 
     `muse.instrument.map_response_to_sg_detector` and
-    `muse.instrument.map_response_to_ci_detector` pass the units through, so a response
-    is converted before the mapping, on its wavelength grid, or after it, at the wavelength
-    of each detector pixel.
+    `muse.instrument.map_response_to_ci_detector` pass the units through. A response is
+    converted before the mapping, on its wavelength grid, or after
+    `muse.instrument.map_response_to_sg_detector`, at the wavelength of each detector
+    pixel. `muse.instrument.map_response_to_ci_detector` integrates over the band of an
+    imager, whose pixels then have no one wavelength: convert an imager response before it.
 
     Parameters
     ----------
@@ -192,6 +199,13 @@ def transform_response_units(
     )
     old_unit = require_unit(response, variable, f"response.{variable}")
     new_unit = u.Unit(new_units)
+    photon_steps, electron_steps, _ = _chain_steps(old_unit, new_unit)
+    if on_detector and "detector_x_pixel" not in response[variable].dims and (photon_steps or electron_steps):
+        msg = (
+            "response.detector_response has no detector_x_pixel dimension, so it is an imager's, integrated over "
+            "its band: convert it before muse.instrument.map_response_to_ci_detector"
+        )
+        raise ValueError(msg)
     wavelength = coord_as_unit(response, grid, u.AA, f"response.{grid}")
 
     defaults = DEFAULTS_MUSE if instrument_defaults is None else instrument_defaults
@@ -223,7 +237,9 @@ def transform_response_units(
 
     solid_angle = (pixel_width * pixel_height).to(u.sr)
     pixel_steps = _unit_power(new_unit, u.sr) - _unit_power(old_unit, u.sr)
-    chain, dims = _chain_conversion(old_unit, new_unit, wavelength, pair_energy_on, gain_on)
+    chain, dims = _chain_conversion(
+        old_unit, new_unit, response[variable], f"response.{variable}", wavelength, pair_energy_on, gain_on
+    )
     factor = solid_angle**pixel_steps * chain
     try:
         residual = (1.0 * old_unit * factor.unit).to_value(new_unit)
@@ -322,7 +338,8 @@ def transform_flux_units(
         without = spectrum[dim].values[~np.isfinite(photon_wavelength.values)].tolist()
         msg = (
             f"cannot convert between photons and electrons or DN: {dim} {without} have no line wavelength. "
-            "Convert before summing the lines of a channel, or select the entries that have one."
+            "Convert before summing the lines of a channel, select the entries that have one, or convert with "
+            "wavelength='detector_wavelength' while the slits are not summed."
         )
         raise ValueError(msg)
     # Read only for the step that needs it: a spectrum in electrons has no use for a pair energy it lacks.
@@ -357,7 +374,9 @@ def transform_flux_units(
         gain = gain_on.values * u.electron / u.DN
     if pair_energy is None and pair_energy_on is not None:
         pair_energy = pair_energy_on.values * u.eV / u.electron
-    factor, dims = _chain_conversion(old_unit, new_unit, photon_wavelength, pair_energy_on, gain_on)
+    factor, dims = _chain_conversion(
+        old_unit, new_unit, spectrum.flux, "spectrum.flux", photon_wavelength, pair_energy_on, gain_on
+    )
     try:
         residual = (1.0 * old_unit * factor.unit).to_value(new_unit)
     except u.UnitConversionError as exc:

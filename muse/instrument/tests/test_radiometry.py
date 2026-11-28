@@ -239,6 +239,24 @@ def test_transform_response_units_converts_a_response_on_the_detector_at_each_pi
     )
 
 
+def test_transform_response_units_refuses_what_it_cannot_convert_on_the_detector():
+    on_detector = xr.Dataset(
+        {"detector_response": (("line", "detector_x_pixel"), np.ones((2, 3)), {"units": "1e-27 cm5 ph / s"})},
+        coords={"detector_wavelength": (("detector_x_pixel", "slit"), np.full((3, 2), 171.0), {"units": "Angstrom"})},
+    )
+    calibration = {"gain": 8 * u.electron / u.DN, "pair_energy": 3.65 * u.eV / u.electron}
+
+    # summed over its slits, a pixel has no one wavelength: the factor would bring the slits back
+    with pytest.raises(ValueError, match=r"lies along \['slit'\], which response.detector_response does not have"):
+        transform_response_units(on_detector, "1e-27 cm5 DN / s", **calibration)
+    # an imager response is integrated over its band, and its detector wavelength is the channel's
+    imager = on_detector.isel(detector_x_pixel=0, slit=0, drop=True).assign_coords(
+        detector_wavelength=("line", [171.0, 171.0], {"units": "Angstrom"})
+    )
+    with pytest.raises(ValueError, match="convert it before"):
+        transform_response_units(imager, "1e-27 cm5 DN / s", **calibration)
+
+
 def test_transform_response_units_gives_the_same_after_the_detector_mapping_as_before_it():
     # The mapping samples the response at the pixel centers, here on the wavelength grid.
     grid = 170.0 + 0.1 * np.arange(8)
@@ -404,6 +422,13 @@ def test_transform_flux_units_selects_the_detector_calibration():
             "DN / s",
             {"wavelength": "detector_wavelength"},
             "must lie along dimensions",
+        ),
+        (
+            # a calibration on a dimension the flux lacks would add that dimension to it
+            _spectrum().assign_coords(gain=("slit", [5.0, 20.0], {"units": "electron / DN"})),
+            "DN / s",
+            {},
+            "which spectrum.flux does not have",
         ),
         (_spectrum(), "DN / s", {"gain": 0 * u.electron / u.DN}, "gain must be finite and positive"),
         (
