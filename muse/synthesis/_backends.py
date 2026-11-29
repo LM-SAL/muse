@@ -2,9 +2,10 @@
 Array backends of `vdem_synthesis`, kept out of the public ``muse.utils``.
 """
 
+import math
 import importlib.util
 from typing import TYPE_CHECKING
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 
 import numpy as np
 
@@ -145,6 +146,123 @@ def torch_to_numpy(torch_tensor: "torch.Tensor") -> np.ndarray:
     return torch_tensor.detach().cpu().numpy()
 
 
+def torch_einsum_chunks(
+    vdem: np.ndarray,
+    detector_response: np.ndarray,
+    vdem_indices: Sequence[int],
+    response_indices: Sequence[int],
+    output_indices: Sequence[int],
+    device: "str | torch.device | None" = None,
+    *,
+    max_bytes: int | None = None,
+    host: bool = False,
+) -> "tuple[tuple[int, ...], Iterator[tuple[tuple[slice, ...], torch.Tensor | np.ndarray]]]":
+    """
+    Contract ``vdem`` with ``detector_response`` in float32, a chunk at a time.
+
+    Chunks run along the first ``vdem`` axis kept in the output and not shared with the
+    response, each within half of what the device may still allocate. A chunk costs twice
+    its vdem and output on the device (einsum's permuted copies), next to twice the
+    response. The chunks are sized at the call and read ``vdem`` as they are made, so
+    iterate at once and leave ``vdem`` as it is until the last one.
+
+    Parameters
+    ----------
+    vdem, detector_response : `numpy.ndarray`
+        The operands; float64 is downcast to float32.
+    vdem_indices, response_indices, output_indices : `Sequence` of `int`
+        Sublist-format subscripts, as for `numpy.einsum`.
+    device : `str`, `torch.device` or `None`, optional
+        Device of the product, as for `_resolve_device`; by default the CPU.
+    max_bytes : `int`, optional
+        Largest size of a chunk of the product, which is at least one row; by default
+        what the memory allows.
+    host : `bool`, optional
+        `True` copies each chunk to the host and keeps it within half of the free host
+        memory: MPS copies a product too large back as zeros, without an exception. By
+        default `False`, for a caller that reduces a chunk where it is made.
+
+    Returns
+    -------
+    `tuple` of `int`
+        Shape of the whole product.
+    iterator
+        ``(index, chunk)`` for each chunk: where it lies in the product, and the float32
+        chunk, a `torch.Tensor` on ``device`` or, with ``host``, a `numpy.ndarray`.
+
+    Raises
+    ------
+    MemoryError
+        If one row of the product does not fit next to the response on an accelerator.
+    RuntimeError
+        With ``host``, if MPS returned an all-zero chunk, which it does when memory runs out.
+    """
+    import torch
+
+    torch_device = _resolve_device(device)
+    vdem_indices, response_indices, output_indices = list(vdem_indices), list(response_indices), list(output_indices)
+    logger.debug(f"Synthesis einsum on {torch_device}")
+    # Cast in NumPy, one copy at most: MPS has no float64, and a Torch cast would hold the VDEM thrice.
+    vdem_tensor = torch.from_numpy(np.require(vdem, dtype=np.float32, requirements="CW"))
+    response_tensor = torch.from_numpy(np.require(detector_response, dtype=np.float32, requirements="CW"))
+    sizes = dict(zip((*vdem_indices, *response_indices), (*vdem_tensor.shape, *response_tensor.shape), strict=True))
+    shape = tuple(sizes[index] for index in output_indices)
+    size = math.prod(shape)
+    if not size:
+        return shape, iter(())  # no row to size a chunk by
+    # Not along an axis the response shares (slit): only the VDEM operand is sliced.
+    axis = next(
+        (i for i, index in enumerate(vdem_indices) if index in output_indices and index not in response_indices), None
+    )
+    n_rows = 1 if axis is None else vdem_tensor.shape[axis]
+    device_bytes_per_row = 8 * (vdem_tensor.numel() + size) // n_rows
+    host_bytes_per_row = 4 * size // n_rows
+    # The allocator's cached blocks count as allocated: a solve just before would leave no budget.
+    _empty_device_cache(torch_device)
+    rows = [(_available_memory_bytes(torch_device) // 2 - 8 * response_tensor.numel()) // device_bytes_per_row]
+    if host:
+        rows.append(_available_memory_bytes(torch.device("cpu")) // 2 // host_bytes_per_row)
+    if max_bytes is not None:
+        rows.append(max(1, max_bytes // host_bytes_per_row))
+    rows_per_chunk = int(min(rows))
+    if rows_per_chunk < 1 and torch_device.type == "cpu":
+        rows_per_chunk = 1  # the host pages to disk rather than failing
+    if rows_per_chunk < 1:
+        msg = (
+            f"One row of the synthesis ({device_bytes_per_row / 1e9:.2f} GB on {torch_device}) does not fit next to "
+            f"the response ({8 * response_tensor.numel() / 1e9:.1f} GB)"
+        )
+        raise MemoryError(msg)
+    response_tensor = response_tensor.to(torch_device)
+
+    def chunks() -> "Iterator[tuple[tuple[slice, ...], torch.Tensor | np.ndarray]]":
+        for start in range(0, n_rows, rows_per_chunk):
+            chunk = (
+                vdem_tensor if axis is None else vdem_tensor.narrow(axis, start, min(rows_per_chunk, n_rows - start))
+            )
+            product = torch.einsum(
+                chunk.to(torch_device), vdem_indices, response_tensor, response_indices, output_indices
+            )
+            if host:
+                product = torch_to_numpy(product)
+                if (
+                    torch_device.type == "mps" and not product.any() and chunk.any() and response_tensor.any()
+                ):  # pragma: no cover
+                    # Oversubscribed unified memory: the product is right on the GPU, its copy to the host is zeros.
+                    # shortcut: disjoint nonzero operands trip this too, check one row on the CPU if a real response does.
+                    msg = (
+                        "The synthesis copied back from MPS is all zero, which happens when memory runs out; "
+                        "use device='cpu'"
+                    )
+                    raise RuntimeError(msg)
+            index = [slice(None)] * len(shape)
+            if axis is not None:
+                index[output_indices.index(vdem_indices[axis])] = slice(start, start + chunk.shape[axis])
+            yield tuple(index), product
+
+    return shape, chunks()
+
+
 def torch_einsum(
     vdem: np.ndarray,
     detector_response: np.ndarray,
@@ -156,11 +274,7 @@ def torch_einsum(
     """
     Contract ``vdem`` with ``detector_response`` on ``device`` in float32, in chunks.
 
-    Chunks run along the first ``vdem`` axis kept in the output and not shared with the
-    response, each within half of what the device may still allocate and half of the
-    free host memory: MPS copies a product too large back as zeros, without an exception.
-    A chunk costs twice its vdem and output on the device (einsum's permuted copies), next
-    to twice the response, and its output on the host.
+    The chunks are those of `torch_einsum_chunks`, each copied to the host.
 
     Parameters
     ----------
@@ -183,56 +297,10 @@ def torch_einsum(
     RuntimeError
         If MPS returned an all-zero product, which it does when memory runs out.
     """
-    import torch
-
-    torch_device = _resolve_device(device)
-    vdem_indices, response_indices, output_indices = list(vdem_indices), list(response_indices), list(output_indices)
-    logger.debug(f"Synthesis einsum on {torch_device}")
-    # Cast in NumPy, one copy at most: MPS has no float64, and a Torch cast would hold the VDEM thrice.
-    vdem_tensor = torch.from_numpy(np.require(vdem, dtype=np.float32, requirements="CW"))
-    response_tensor = torch.from_numpy(np.require(detector_response, dtype=np.float32, requirements="CW"))
-    sizes = dict(zip((*vdem_indices, *response_indices), (*vdem_tensor.shape, *response_tensor.shape), strict=True))
-    out = np.empty([sizes[index] for index in output_indices], dtype=np.float32)
-    # Not along an axis the response shares (slit): only the VDEM operand is sliced.
-    axis = next(
-        (i for i, index in enumerate(vdem_indices) if index in output_indices and index not in response_indices), None
+    shape, chunks = torch_einsum_chunks(
+        vdem, detector_response, vdem_indices, response_indices, output_indices, device, host=True
     )
-    n_rows = 1 if axis is None else vdem_tensor.shape[axis]
-    device_bytes_per_row = 8 * (vdem_tensor.numel() + out.size) // n_rows
-    host_bytes_per_row = 4 * out.size // n_rows
-    # The allocator's cached blocks count as allocated: a solve just before would leave no budget.
-    _empty_device_cache(torch_device)
-    free_device_bytes = _available_memory_bytes(torch_device)
-    free_host_bytes = _available_memory_bytes(torch.device("cpu"))
-    rows_per_chunk = int(
-        min(
-            (free_device_bytes // 2 - 8 * response_tensor.numel()) // device_bytes_per_row,
-            free_host_bytes // 2 // host_bytes_per_row,
-        )
-    )
-    if rows_per_chunk < 1 and torch_device.type == "cpu":
-        rows_per_chunk = 1  # the host pages to disk rather than failing
-    if rows_per_chunk < 1:
-        msg = (
-            f"One row of the synthesis ({device_bytes_per_row / 1e9:.2f} GB on {torch_device}) does not fit next to "
-            f"the response ({8 * response_tensor.numel() / 1e9:.1f} GB)"
-        )
-        raise MemoryError(msg)
-    response_tensor = response_tensor.to(torch_device)
-    for start in range(0, n_rows, rows_per_chunk):
-        chunk = vdem_tensor if axis is None else vdem_tensor.narrow(axis, start, min(rows_per_chunk, n_rows - start))
-        product = torch_to_numpy(
-            torch.einsum(chunk.to(torch_device), vdem_indices, response_tensor, response_indices, output_indices)
-        )
-        if (
-            torch_device.type == "mps" and not product.any() and chunk.any() and response_tensor.any()
-        ):  # pragma: no cover
-            # Oversubscribed unified memory: the product is right on the GPU, its copy to the host is zeros.
-            # shortcut: disjoint nonzero operands trip this too, check one row on the CPU if a real response does.
-            msg = "The synthesis copied back from MPS is all zero, which happens when memory runs out; use device='cpu'"
-            raise RuntimeError(msg)
-        out_slices = [slice(None)] * out.ndim
-        if axis is not None:
-            out_slices[output_indices.index(vdem_indices[axis])] = slice(start, start + chunk.shape[axis])
-        out[tuple(out_slices)] = product
+    out = np.empty(shape, dtype=np.float32)
+    for index, product in chunks:
+        out[index] = product
     return out
