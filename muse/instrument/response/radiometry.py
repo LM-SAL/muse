@@ -231,7 +231,7 @@ def transform_response_units(
         except KeyError:
             msg = f"unsupported MUSE {detector.upper()} channel {channel}"
             raise ValueError(msg) from None
-    # add_history records the calibration that was used, which the products keep.
+    # Not read below: add_history stores them from locals(), and read_response makes a product's coordinates from that.
     gain = gain_on.values * u.electron / u.DN if gain is None else gain
     pair_energy = pair_energy_on.values * u.eV / u.electron if pair_energy is None else pair_energy
 
@@ -369,7 +369,7 @@ def transform_flux_units(
             msg = f"unsupported MUSE {detector.upper()} channel among {channels}"
             raise ValueError(msg) from None
 
-    # add_history records the calibration that was used.
+    # Not read below: add_history stores from locals() the calibration that was used.
     if gain is None and gain_on is not None:
         gain = gain_on.values * u.electron / u.DN
     if pair_energy is None and pair_energy_on is not None:
