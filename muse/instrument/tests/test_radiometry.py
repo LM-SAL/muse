@@ -6,6 +6,7 @@ import xarray as xr
 import astropy.constants as const
 import astropy.units as u
 
+from muse.instrument.response.detector import map_response_to_sg_detector
 from muse.instrument.response.radiometry import transform_flux_units, transform_response_units
 from muse.variables import DEFAULTS_MUSE
 
@@ -204,6 +205,95 @@ def test_transform_response_units_selects_detector_calibration():
         )
 
 
+def test_transform_response_units_converts_a_response_on_the_detector_at_each_pixel():
+    # On two slits and three pixels, every value one, so the result is the conversion factor itself.
+    wavelength = [[171.0, 170.6], [171.1, 170.7], [171.2, 170.8]]
+    response = xr.Dataset(
+        {
+            "detector_response": (
+                ("line", "slit", "detector_x_pixel"),
+                np.ones((2, 2, 3)),
+                {"units": "1e-27 cm5 ph / s"},
+            )
+        },
+        coords={
+            "detector_wavelength": (("detector_x_pixel", "slit"), wavelength, {"units": "Angstrom"}),
+            "gain": ("line", [5.0, 20.0], {"units": "electron / DN"}),
+            "pair_energy": ("line", [3.65, 7.3], {"units": "eV / electron"}),
+        },
+    )
+
+    # without a channel: the calibration is the response's own, line by line
+    out = transform_response_units(response, "1e-27 cm5 DN / s")
+
+    per_line = np.array([3.65 * 5.0, 7.3 * 20.0])[:, None, None]
+    expected = _electrons_per_photon(np.transpose(wavelength), 1.0) / per_line
+    np.testing.assert_allclose(out.detector_response.values, expected, rtol=1e-12)
+    assert u.Unit(out.detector_response.attrs["units"]) == u.Unit("1e-27 cm5 DN / s")
+    # an argument comes before the coordinate
+    by_argument = transform_response_units(response, "1e-27 cm5 DN / s", gain=8 * u.electron / u.DN)
+    np.testing.assert_allclose(
+        by_argument.detector_response.values,
+        out.detector_response.values * np.array([5.0, 20.0])[:, None, None] / 8,
+        rtol=1e-12,
+    )
+
+
+def test_transform_response_units_refuses_what_it_cannot_convert_on_the_detector():
+    on_detector = xr.Dataset(
+        {"detector_response": (("line", "detector_x_pixel"), np.ones((2, 3)), {"units": "1e-27 cm5 ph / s"})},
+        coords={"detector_wavelength": (("detector_x_pixel", "slit"), np.full((3, 2), 171.0), {"units": "Angstrom"})},
+    )
+    calibration = {"gain": 8 * u.electron / u.DN, "pair_energy": 3.65 * u.eV / u.electron}
+
+    # summed over its slits, a pixel has no one wavelength: the factor would bring the slits back
+    with pytest.raises(ValueError, match=r"lies along \['slit'\], which response.detector_response does not have"):
+        transform_response_units(on_detector, "1e-27 cm5 DN / s", **calibration)
+    # an imager response is integrated over its band, and its detector wavelength is the channel's
+    imager = on_detector.isel(detector_x_pixel=0, slit=0, drop=True).assign_coords(
+        detector_wavelength=("line", [171.0, 171.0], {"units": "Angstrom"})
+    )
+    with pytest.raises(ValueError, match="convert it before"):
+        transform_response_units(imager, "1e-27 cm5 DN / s", **calibration)
+
+
+def test_transform_response_units_gives_the_same_after_the_detector_mapping_as_before_it():
+    # The mapping samples the response at the pixel centers, here on the wavelength grid.
+    grid = 170.0 + 0.1 * np.arange(8)
+    response = xr.Dataset(
+        {
+            "spectral_response": (
+                ("line", "wavelength_bin"),
+                np.array([np.linspace(1, 2, 8), np.linspace(3, 1, 8)]),
+                {"units": "1e-27 cm5 ph / (Angstrom s)"},
+            )
+        },
+        coords={
+            "wavelength_grid": ("wavelength_bin", grid, {"units": "Angstrom"}),
+            "line_wavelength": ("line", [170.3, 170.5], {"units": "Angstrom"}),
+        },
+        attrs={"normalization": 1e-27},
+    )
+    detector = {
+        "number_of_slits": 2,
+        "dispersion": 0.1 * u.AA / u.pix,
+        "pixels_between_slits": 2 * u.pix,
+        "detector_x_pixels": 4,
+        "wavelength_start": 170.4 * u.AA,
+    }
+    calibration = {"gain": 8 * u.electron / u.DN, "pair_energy": 3.65 * u.eV / u.electron}
+
+    before = map_response_to_sg_detector(
+        transform_response_units(response, "1e-27 cm5 DN / (Angstrom s)", **calibration), **detector
+    )
+    after = transform_response_units(
+        map_response_to_sg_detector(response, **detector), "1e-27 cm5 DN / s", **calibration
+    )
+
+    assert u.Unit(before.detector_response.attrs["units"]) == u.Unit(after.detector_response.attrs["units"])
+    np.testing.assert_allclose(after.detector_response.values, before.detector_response.values, rtol=1e-12)
+
+
 def _spectrum(units="ph / s", *, dim="line", channel=(171, 284)):
     # Two lines, three pixels: every value is one, so the result is the conversion factor itself.
     flux = xr.DataArray(np.ones((2, 3)), dims=(dim, "detector_x_pixel"), attrs={"units": units})
@@ -243,6 +333,30 @@ def test_transform_flux_units_prefers_the_calibration_coordinates_of_the_spectru
     # the argument comes before the coordinate
     by_argument = transform_flux_units(spectrum, "DN / s", gain=8 * u.electron / u.DN)
     np.testing.assert_allclose(by_argument.flux.values, out.flux.values * np.array([[5.0], [20.0]]) / 8, rtol=1e-12)
+
+
+def test_transform_flux_units_converts_pixel_by_pixel_at_the_detector_wavelength():
+    # Summed over lines of different wavelengths, the first channel has no line wavelength: its pixels have theirs.
+    wavelength = [[170.9, 171.0, 171.1], [170.5, 170.6, 170.7]]
+    spectrum = xr.Dataset(
+        {"flux": (("channel", "slit", "detector_x_pixel"), np.ones((2, 2, 3)), {"units": "ph / s"})},
+        coords={
+            "channel": [171, 284],
+            "line_wavelength": ("channel", [np.nan, 284.163], {"units": "Angstrom"}),
+            "detector_wavelength": (("slit", "detector_x_pixel"), wavelength, {"units": "Angstrom"}),
+            "gain": ("channel", [5.0, 20.0], {"units": "electron / DN"}),
+        },
+    )
+    pair_energy = 3.65 * u.eV / u.electron
+
+    out = transform_flux_units(spectrum, "DN / s", wavelength="detector_wavelength", pair_energy=pair_energy)
+
+    # the gain of each channel at the wavelength of each pixel: the two are paired by dimension
+    expected = _electrons_per_photon(wavelength, 3.65) / np.array([5.0, 20.0])[:, None, None]
+    assert out.flux.dims == spectrum.flux.dims
+    np.testing.assert_allclose(out.flux.values, expected, rtol=1e-12)
+    with pytest.raises(ValueError, match="have no line wavelength"):
+        transform_flux_units(spectrum, "DN / s", pair_energy=pair_energy)
 
 
 def test_transform_flux_units_round_trips():
@@ -300,7 +414,22 @@ def test_transform_flux_units_selects_the_detector_calibration():
         (_spectrum(), "DN / s", {"detector": "XX"}, "detector must be 'SG' or 'CI'"),
         (_spectrum().assign(flux=_spectrum().flux.assign_attrs(units=None)), "DN / s", {}, "spectrum.flux"),
         (_spectrum().drop_vars("line_wavelength"), "DN / s", {}, "line_wavelength"),
-        (_spectrum().isel(line=0), "DN / s", {}, "must lie along one dimension"),
+        (_spectrum().isel(line=0), "DN / s", {}, "must lie along dimensions"),
+        (_spectrum(), "DN / s", {"wavelength": "detector_wavelength"}, "detector_wavelength is missing"),
+        (
+            # with the slits summed, the wavelengths of the pixels are no longer those of the flux
+            _spectrum().assign_coords(detector_wavelength=("slit", [171.0, 170.6], {"units": "Angstrom"})),
+            "DN / s",
+            {"wavelength": "detector_wavelength"},
+            "must lie along dimensions",
+        ),
+        (
+            # a calibration on a dimension the flux lacks would add that dimension to it
+            _spectrum().assign_coords(gain=("slit", [5.0, 20.0], {"units": "electron / DN"})),
+            "DN / s",
+            {},
+            "which spectrum.flux does not have",
+        ),
         (_spectrum(), "DN / s", {"gain": 0 * u.electron / u.DN}, "gain must be finite and positive"),
         (
             _spectrum().assign_coords(line_wavelength=("line", [171.073, np.nan], {"units": "Angstrom"})),

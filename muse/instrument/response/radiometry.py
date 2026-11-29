@@ -68,6 +68,54 @@ def _detector_chain_factor(
     return factor
 
 
+def _calibration(
+    dataset: xr.Dataset, name: str, value: u.Quantity | None, unit: u.UnitBase, like: xr.DataArray, label: str
+) -> xr.DataArray | None:
+    """
+    ``name``, ``"gain"`` or ``"pair_energy"``, in ``unit`` and without coordinates: the
+    argument ``value``, one number or an array on the dimensions of ``like``, else the
+    coordinate of ``dataset``, else `None`.
+    """
+    if value is not None:
+        return xr.DataArray(value.to_value(unit), dims=like.dims if np.ndim(value) else ())
+    if name in dataset.coords:
+        return coord_as_unit(dataset, name, unit, f"{label}.{name}")
+    return None
+
+
+def _chain_conversion(
+    old_unit: u.UnitBase,
+    new_unit: u.UnitBase,
+    variable: xr.DataArray,
+    label: str,
+    wavelength: xr.DataArray,
+    pair_energy: xr.DataArray | None,
+    gain: xr.DataArray | None,
+) -> tuple[u.Quantity, tuple[str, ...]]:
+    """
+    The factor of `_detector_chain_factor` for ``variable`` and the dimensions it is on.
+
+    The wavelength (Angstrom), the pair energy (eV / electron) and the gain (electron /
+    DN) are paired by dimension name, and each must lie along dimensions of
+    ``variable``: one that does not would add its dimension to the result.
+    """
+    given = {"pair_energy": pair_energy, "gain": gain}
+    wavelength, *rest = xr.broadcast(wavelength, *(array for array in given.values() if array is not None))
+    if beside := sorted(set(wavelength.dims) - set(variable.dims)):
+        msg = f"the wavelength, gain or pair_energy lies along {beside}, which {label} does not have"
+        raise ValueError(msg)
+    on = dict(zip((name for name, array in given.items() if array is not None), rest, strict=True))
+    photon_energy = (const.h * const.c / (wavelength.values * u.AA)).to(u.erg) / u.ph
+    factor = _detector_chain_factor(
+        old_unit,
+        new_unit,
+        photon_energy,
+        on["pair_energy"].values * u.eV / u.electron if "pair_energy" in on else None,
+        on["gain"].values * u.electron / u.DN if "gain" in on else None,
+    )
+    return factor, wavelength.dims
+
+
 @format_docstring(
     "DEFAULTS_MUSE",
     pixel_width_sg="pixel_width_SG",
@@ -95,39 +143,42 @@ def transform_response_units(
     instrument_defaults: InstrumentDefaults | None = None,
 ) -> xr.Dataset:
     """
-    Convert the radiometric units of a wavelength-space response.
+    Convert the radiometric units of a response, in wavelength space or on the detector.
 
     Steps along the detector chain energy -> photon -> electron -> data number (DN), and
     from per steradian to per detector pixel, as ``new_units`` requires.
 
-    .. warning::
-
-        Do this before `muse.instrument.map_response_to_sg_detector` or
-        `muse.instrument.map_response_to_ci_detector`, which pass the units
-        through.
+    `muse.instrument.map_response_to_sg_detector` and
+    `muse.instrument.map_response_to_ci_detector` pass the units through. A response is
+    converted before the mapping, on its wavelength grid, or after
+    `muse.instrument.map_response_to_sg_detector`, at the wavelength of each detector
+    pixel. `muse.instrument.map_response_to_ci_detector` integrates over the band of an
+    imager, whose pixels then have no one wavelength: convert an imager response before it.
 
     Parameters
     ----------
     response : `xarray.Dataset`
         With ``spectral_response`` and ``wavelength_grid``, e.g. from
-        `muse.instrument.create_spectral_response`.
+        `muse.instrument.create_spectral_response`, or with ``detector_response`` and
+        ``detector_wavelength``, e.g. from `muse.instrument.read_response`.
     new_units : `str`
         Target units, as an `astropy.units.Unit` string, e.g.,
         ``"1e-27 cm5 ph / (Angstrom s)"``.
     channel : `astropy.units.Quantity`, optional
         Nominal MUSE channel wavelength, which selects the default ``gain`` and
-        ``pair_energy``; required unless both are given.
+        ``pair_energy``; required unless both are given or are coordinates of ``response``.
     detector : {{"SG", "CI"}}, optional
         Detector whose default calibration to use, case-insensitive, by default ``"SG"``.
     pixel_width, pixel_height : `astropy.units.Quantity`, optional
         Pixel angular size. If `None`, {pixel_width_sg} by {pixel_height_sg} for SG or
         {pixel_width_ci} by {pixel_height_ci} for CI.
     gain : `astropy.units.Quantity`, optional
-        Camera gain, convertible to electron/DN. If `None`, the channel's value from
-        ``instrument_defaults``.
+        Camera gain, convertible to electron/DN. If `None`, the ``gain`` coordinate of
+        ``response``, else the channel's value from ``instrument_defaults``.
     pair_energy : `astropy.units.Quantity`, optional
         Mean energy that frees one electron-hole pair in silicon. If `None`, the
-        channel's value from ``instrument_defaults``.
+        ``pair_energy`` coordinate of ``response``, else the channel's value from
+        ``instrument_defaults``.
     instrument_defaults : `~muse.variables_schema.InstrumentDefaults`, optional
         The pixel sizes and calibrations to fall back on, by default
         `~muse.variables.DEFAULTS_MUSE`.
@@ -135,57 +186,71 @@ def transform_response_units(
     Returns
     -------
     `xarray.Dataset`
-        Copy of ``response`` whose ``spectral_response`` is scaled to
-        ``new_units``.
+        Copy of ``response`` whose ``spectral_response`` or ``detector_response`` is
+        scaled to ``new_units``.
     """
     if not isinstance(detector, str) or detector.lower() not in ("sg", "ci"):
         msg = "detector must be 'SG' or 'CI' (case-insensitive)"
         raise ValueError(msg)
     detector = detector.lower()
-    old_unit = require_unit(response, "spectral_response", "response.spectral_response")
+    on_detector = "detector_response" in response and "spectral_response" not in response
+    variable, grid = (
+        ("detector_response", "detector_wavelength") if on_detector else ("spectral_response", "wavelength_grid")
+    )
+    old_unit = require_unit(response, variable, f"response.{variable}")
     new_unit = u.Unit(new_units)
+    photon_steps, electron_steps, _ = _chain_steps(old_unit, new_unit)
+    if on_detector and "detector_x_pixel" not in response[variable].dims and (photon_steps or electron_steps):
+        msg = (
+            "response.detector_response has no detector_x_pixel dimension, so it is an imager's, integrated over "
+            "its band: convert it before muse.instrument.map_response_to_ci_detector"
+        )
+        raise ValueError(msg)
+    wavelength = coord_as_unit(response, grid, u.AA, f"response.{grid}")
 
     defaults = DEFAULTS_MUSE if instrument_defaults is None else instrument_defaults
     suffix = detector.upper()
     pixel_width = _required(defaults, f"pixel_width_{suffix}") if pixel_width is None else pixel_width
     pixel_height = _required(defaults, f"pixel_height_{suffix}") if pixel_height is None else pixel_height
 
-    if gain is None or pair_energy is None:
+    gain_on = _calibration(response, "gain", gain, u.electron / u.DN, wavelength, "response")
+    pair_energy_on = _calibration(response, "pair_energy", pair_energy, u.eV / u.electron, wavelength, "response")
+    if gain_on is None or pair_energy_on is None:
         if channel is None:
             msg = "channel is required unless both gain and pair_energy are given"
             raise ValueError(msg)
         # Only the tables a value comes from: the CI ones may hold different channels.
-        gains = _required(defaults, f"gain_{suffix}") if gain is None else None
-        pair_energies = _required(defaults, f"pair_energy_{suffix}") if pair_energy is None else None
+        gains = _required(defaults, f"gain_{suffix}") if gain_on is None else None
+        pair_energies = _required(defaults, f"pair_energy_{suffix}") if pair_energy_on is None else None
         channel_value = _channel_as_angstrom(channel, (pair_energies if gains is None else gains)["channel"], detector)
         try:
-            if gain is None:
-                gain = gains.sel(channel=channel_value).data
-            if pair_energy is None:
-                pair_energy = pair_energies.sel(channel=channel_value).data
+            if gain_on is None:
+                gain_on = xr.DataArray(gains.sel(channel=channel_value).data.to_value(u.electron / u.DN))
+            if pair_energy_on is None:
+                pair_energy_on = xr.DataArray(pair_energies.sel(channel=channel_value).data.to_value(u.eV / u.electron))
         except KeyError:
             msg = f"unsupported MUSE {detector.upper()} channel {channel}"
             raise ValueError(msg) from None
-    wavelength = coord_as_unit(response, "wavelength_grid", u.AA, "response.wavelength_grid")
+    # add_history records the calibration that was used, which the products keep.
+    gain = gain_on.values * u.electron / u.DN if gain is None else gain
+    pair_energy = pair_energy_on.values * u.eV / u.electron if pair_energy is None else pair_energy
 
-    photon_energy = (const.h * const.c / (np.asarray(wavelength) * u.AA)).to(u.erg) / u.ph
     solid_angle = (pixel_width * pixel_height).to(u.sr)
     pixel_steps = _unit_power(new_unit, u.sr) - _unit_power(old_unit, u.sr)
-    factor = solid_angle**pixel_steps * _detector_chain_factor(old_unit, new_unit, photon_energy, pair_energy, gain)
+    chain, dims = _chain_conversion(
+        old_unit, new_unit, response[variable], f"response.{variable}", wavelength, pair_energy_on, gain_on
+    )
+    factor = solid_angle**pixel_steps * chain
     try:
         residual = (1.0 * old_unit * factor.unit).to_value(new_unit)
     except u.UnitConversionError as exc:
-        msg = f"response.spectral_response units {old_unit} are not convertible to {new_unit}"
+        msg = f"response.{variable} units {old_unit} are not convertible to {new_unit}"
         raise ValueError(msg) from exc
 
-    conversion = xr.DataArray(
-        np.broadcast_to(factor.value * residual, wavelength.shape),
-        dims=wavelength.dims,
+    converted = (response[variable] * xr.DataArray(factor.value * residual, dims=dims)).assign_attrs(
+        {**response[variable].attrs, "units": str(new_unit)}
     )
-    converted = (response.spectral_response * conversion).assign_attrs(
-        {**response.spectral_response.attrs, "units": str(new_unit)}
-    )
-    result = response.assign(spectral_response=converted)
+    result = response.assign({variable: converted})
     add_history(result, locals(), transform_response_units)
     return result
 
@@ -195,6 +260,7 @@ def transform_flux_units(
     spectrum: xr.Dataset,
     new_units: str,
     *,
+    wavelength: str = "line_wavelength",
     detector: str = "SG",
     gain: u.Quantity | None = None,
     pair_energy: u.Quantity | None = None,
@@ -203,9 +269,10 @@ def transform_flux_units(
     """
     Convert the flux of a spectrum between photons, electrons and data numbers (DN).
 
-    Line by line, a photon frees ``h c / line_wavelength / pair_energy`` electrons and
-    ``gain`` electrons make one DN. The rest of the unit, such as ``/ s``, can only change
-    to an equivalent one, such as ``/ min``.
+    A photon frees ``h c / wavelength / pair_energy`` electrons and ``gain`` electrons make
+    one DN, line by line at the line's wavelength or, with
+    ``wavelength="detector_wavelength"``, pixel by pixel at the pixel's own. The rest of
+    the unit, such as ``/ s``, can only change to an equivalent one, such as ``/ min``.
 
     Parameters
     ----------
@@ -217,16 +284,23 @@ def transform_flux_units(
         cannot be converted between photons and electrons or DN.
     new_units : `str`
         Target units, as an `astropy.units.Unit` string, e.g. ``"DN / s"``.
+    wavelength : `str`, optional
+        The coordinate of ``spectrum`` that gives the photons their wavelength, along
+        dimensions of ``flux``, by default ``"line_wavelength"``. ``"detector_wavelength"``,
+        which a spectrum keeps while its slits are not summed, also converts a channel
+        summed over lines of different wavelengths.
     detector : {"SG", "CI"}, optional
         Detector whose default calibration to use, case-insensitive, by default
         ``"SG"``.
     gain : `astropy.units.Quantity`, optional
-        Camera gain, convertible to electron/DN, one value or one per line. If `None`,
-        the ``gain`` coordinate of ``spectrum``, else each line's channel value from
-        ``instrument_defaults``. Read only for a conversion to or from DN.
+        Camera gain, convertible to electron/DN, one value or one for each value of the
+        ``wavelength`` coordinate. If `None`, the ``gain`` coordinate of ``spectrum``, else
+        each line's channel value from ``instrument_defaults``. Read only for a conversion
+        to or from DN.
     pair_energy : `astropy.units.Quantity`, optional
-        Mean energy that frees one electron-hole pair in silicon, one value or one per
-        line. If `None`, the ``pair_energy`` coordinate of ``spectrum`` (a spectrum made
+        Mean energy that frees one electron-hole pair in silicon, one value or one for
+        each value of the ``wavelength`` coordinate. If `None`, the ``pair_energy``
+        coordinate of ``spectrum`` (a spectrum made
         from a response of `muse.instrument.read_response` has one), else each line's channel value
         from ``instrument_defaults``. Read only for a conversion between photons and
         electrons or DN.
@@ -241,7 +315,7 @@ def transform_flux_units(
     Raises
     ------
     ValueError
-        If ``flux`` or ``line_wavelength`` has no units, the detector chain cannot take
+        If ``flux`` or the ``wavelength`` coordinate has no units, the detector chain cannot take
         ``flux`` to ``new_units``, or a default is needed and ``spectrum`` has no
         ``channel`` coordinate or a channel ``detector`` lacks.
     """
@@ -250,33 +324,34 @@ def transform_flux_units(
         raise ValueError(msg)
     old_unit = require_unit(spectrum, "flux", "spectrum.flux")
     new_unit = u.Unit(new_units)
-    wavelength = coord_as_unit(spectrum, "line_wavelength", u.AA, "spectrum.line_wavelength")
-    if wavelength.ndim != 1 or wavelength.dims[0] not in spectrum.flux.dims:
-        msg = "spectrum.line_wavelength must lie along one dimension of spectrum.flux"
+    photon_wavelength = coord_as_unit(spectrum, wavelength, u.AA, f"spectrum.{wavelength}")
+    if not photon_wavelength.dims or not set(photon_wavelength.dims) <= set(spectrum.flux.dims):
+        msg = f"spectrum.{wavelength} must lie along dimensions of spectrum.flux"
         raise ValueError(msg)
 
     photon_steps, electron_steps, dn_steps = _chain_steps(old_unit, new_unit)
-    if (photon_steps or electron_steps) and not np.isfinite(wavelength.values).all():
-        dim = wavelength.dims[0]
-        without = spectrum[dim].values[~np.isfinite(wavelength.values)].tolist()
+    if (photon_steps or electron_steps) and not np.isfinite(photon_wavelength.values).all():
+        if photon_wavelength.ndim > 1:
+            msg = f"cannot convert between photons and electrons or DN: spectrum.{wavelength} is not finite everywhere"
+            raise ValueError(msg)
+        dim = photon_wavelength.dims[0]
+        without = spectrum[dim].values[~np.isfinite(photon_wavelength.values)].tolist()
         msg = (
             f"cannot convert between photons and electrons or DN: {dim} {without} have no line wavelength. "
-            "Convert before summing the lines of a channel, or select the entries that have one."
+            "Convert before summing the lines of a channel, select the entries that have one, or convert with "
+            "wavelength='detector_wavelength' while the slits are not summed."
         )
         raise ValueError(msg)
-    if dn_steps and gain is None and "gain" in spectrum.coords:
-        gain = u.Quantity(
-            coord_as_unit(spectrum, "gain", u.electron / u.DN, "spectrum.gain").broadcast_like(wavelength).values,
-            u.electron / u.DN,
-        )
-    if electron_steps and pair_energy is None and "pair_energy" in spectrum.coords:
-        pair_energy = u.Quantity(
-            coord_as_unit(spectrum, "pair_energy", u.eV / u.electron, "spectrum.pair_energy")
-            .broadcast_like(wavelength)
-            .values,
-            u.eV / u.electron,
-        )
-    needs_gain, needs_pair_energy = bool(dn_steps) and gain is None, bool(electron_steps) and pair_energy is None
+    # Read only for the step that needs it: a spectrum in electrons has no use for a pair energy it lacks.
+    gain_on = (
+        _calibration(spectrum, "gain", gain, u.electron / u.DN, photon_wavelength, "spectrum") if dn_steps else None
+    )
+    pair_energy_on = (
+        _calibration(spectrum, "pair_energy", pair_energy, u.eV / u.electron, photon_wavelength, "spectrum")
+        if electron_steps
+        else None
+    )
+    needs_gain, needs_pair_energy = bool(dn_steps) and gain_on is None, bool(electron_steps) and pair_energy_on is None
     if needs_gain or needs_pair_energy:
         if "channel" not in spectrum.coords:
             msg = "spectrum has no channel coordinate to select the default calibration; pass gain and pair_energy"
@@ -284,16 +359,24 @@ def transform_flux_units(
         defaults = DEFAULTS_MUSE if instrument_defaults is None else instrument_defaults
         try:
             if needs_gain:
-                gain = _required(defaults, f"gain_{detector.upper()}").sel(channel=spectrum.channel).data
+                table = _required(defaults, f"gain_{detector.upper()}").sel(channel=spectrum.channel)
+                gain_on = xr.DataArray(table.data.to_value(u.electron / u.DN), dims=table.dims)
             if needs_pair_energy:
-                pair_energy = _required(defaults, f"pair_energy_{detector.upper()}").sel(channel=spectrum.channel).data
+                table = _required(defaults, f"pair_energy_{detector.upper()}").sel(channel=spectrum.channel)
+                pair_energy_on = xr.DataArray(table.data.to_value(u.eV / u.electron), dims=table.dims)
         except KeyError:
             channels = np.unique(spectrum.channel.values).tolist()
             msg = f"unsupported MUSE {detector.upper()} channel among {channels}"
             raise ValueError(msg) from None
 
-    photon_energy = (const.h * const.c / (wavelength.values * u.AA)).to(u.erg) / u.ph
-    factor = _detector_chain_factor(old_unit, new_unit, photon_energy, pair_energy, gain)
+    # add_history records the calibration that was used.
+    if gain is None and gain_on is not None:
+        gain = gain_on.values * u.electron / u.DN
+    if pair_energy is None and pair_energy_on is not None:
+        pair_energy = pair_energy_on.values * u.eV / u.electron
+    factor, dims = _chain_conversion(
+        old_unit, new_unit, spectrum.flux, "spectrum.flux", photon_wavelength, pair_energy_on, gain_on
+    )
     try:
         residual = (1.0 * old_unit * factor.unit).to_value(new_unit)
     except u.UnitConversionError as exc:
@@ -303,8 +386,9 @@ def transform_flux_units(
         )
         raise ValueError(msg) from exc
 
-    conversion = xr.DataArray(np.broadcast_to(factor.value * residual, wavelength.shape), dims=wavelength.dims)
-    flux = (spectrum.flux * conversion).assign_attrs({**spectrum.flux.attrs, "units": str(new_unit)})
+    flux = (spectrum.flux * xr.DataArray(factor.value * residual, dims=dims)).assign_attrs(
+        {**spectrum.flux.attrs, "units": str(new_unit)}
+    )
     result = spectrum.assign(flux=flux)
     add_history(result, locals(), transform_flux_units)
     return result
