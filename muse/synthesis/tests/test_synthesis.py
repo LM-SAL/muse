@@ -425,6 +425,62 @@ def test_vdem_synthesis_interpolates_the_response_linearly_in_log_density(vdem, 
     np.testing.assert_allclose(flux.transpose(*expected.dims).values, expected.values, rtol=1e-12)
 
 
+@pytest.mark.parametrize(("log_density", "plane"), [(7.0, 8.0), (8.0, 8.0), (9.75, 9.75), (12.0, 12.0), (13.0, 12.0)])
+def test_vdem_synthesis_takes_one_density_for_every_bin(vdem, log_density, plane) -> None:
+    # Without dimensions: below the grid of 8-12 dex(1/cm3), on it and above it.
+    response = fake_density_response()
+    density = xr.DataArray(10.0**log_density, attrs={"units": "cm-3"})
+
+    flux = vdem_synthesis(vdem, response, density=density).flux
+
+    # The response is the imager's times logD, so the flux is the imager's times the clipped log density.
+    imager = response.detector_response.isel(logD=0, drop=True) / response.logD.values[0]
+    expected = plane * xr.dot(vdem.vdem, imager, dim=["logT", "doppler_velocity"])
+    np.testing.assert_allclose(flux.transpose(*expected.dims).values, expected.values, rtol=1e-12)
+
+
+def test_vdem_synthesis_interpolates_between_the_density_planes_either_side(vdem) -> None:
+    response = fake_density_response()
+    imager = response.detector_response.isel(logD=0, drop=True) / response.logD.values[0]
+    # On the unsorted logD of 10.5, 8, 12 and 9 and not linear in it, so only the planes either side give the scale.
+    planes = xr.DataArray([4.0, 1.0, 9.0, 3.0], dims="logD")
+    response = response.assign(detector_response=(imager * planes).assign_attrs(response.detector_response.attrs))
+    on_y = {"dims": "y", "coords": {"y": vdem.y}}
+    density = xr.DataArray(10.0 ** np.resize([8.5, 9.0, 9.75, 11.25], vdem.sizes["y"]), attrs={"units": "cm-3"}, **on_y)
+
+    flux = vdem_synthesis(vdem, response, density=density).flux
+
+    scale = xr.DataArray(np.resize([2.0, 3.0, 3.5, 6.5], vdem.sizes["y"]), **on_y)
+    expected = xr.dot(vdem.vdem * scale, imager, dim=["logT", "doppler_velocity"])
+    np.testing.assert_allclose(flux.transpose(*expected.dims).values, expected.values, rtol=1e-12)
+
+
+def test_vdem_synthesis_gives_the_end_planes_for_a_float32_density_at_or_beyond_the_range(vdem) -> None:
+    # In float32, 7.7 rounds down and 11.1 up, so the log of a float32 density at an end of this grid lies outside it.
+    grid = xr.DataArray([7.7, 11.1], dims="logD", attrs={"units": "dex(1 / cm3)"})
+    response = fake_density_response().isel(logD=[1, 2]).assign_coords(logD=grid)  # the imager's times 8 and 12
+    on_y = {"dims": "y", "coords": {"y": vdem.y}}
+    ends = np.array([1e7, 10**7.7, 10**11.1, 1e12], dtype=np.float32)
+    density = xr.DataArray(np.resize(ends, vdem.sizes["y"]), attrs={"units": "cm-3"}, **on_y)
+
+    flux = vdem_synthesis(vdem, response, density=density).flux
+
+    imager = fake_density_response().detector_response.isel(logD=1, drop=True) / 8.0
+    scale = xr.DataArray(np.resize([8.0, 8.0, 12.0, 12.0], vdem.sizes["y"]), **on_y)
+    expected = xr.dot(vdem.vdem * scale, imager, dim=["logT", "doppler_velocity"])
+    np.testing.assert_allclose(flux.transpose(*expected.dims).values, expected.values, rtol=1e-6)
+
+
+def test_vdem_synthesis_keeps_the_density_axis_of_the_response_without_a_density(vdem) -> None:
+    response = fake_density_response()
+
+    flux = vdem_synthesis(vdem, response).flux
+
+    expected = xr.dot(vdem.vdem, response.detector_response, dim=["logT", "doppler_velocity"])
+    np.testing.assert_allclose(flux.transpose(*expected.dims).values, expected.values, rtol=1e-12)
+    np.testing.assert_array_equal(flux.logD.values, response.logD.values)
+
+
 def test_vdem_synthesis_adds_nothing_from_bins_without_emission(vdem) -> None:
     # In float32, which the flux keeps.
     vdem, response = vdem.astype("float32"), fake_density_response().astype("float32")
