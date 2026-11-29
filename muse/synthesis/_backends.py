@@ -163,7 +163,8 @@ def torch_einsum_chunks(
     Chunks run along the first ``vdem`` axis kept in the output and not shared with the
     response, each within half of what the device may still allocate. A chunk costs twice
     its vdem and output on the device (einsum's permuted copies), next to twice the
-    response.
+    response. The chunks are sized at the call and read ``vdem`` as they are made, so
+    iterate at once and leave ``vdem`` as it is until the last one.
 
     Parameters
     ----------
@@ -174,7 +175,8 @@ def torch_einsum_chunks(
     device : `str`, `torch.device` or `None`, optional
         Device of the product, as for `_resolve_device`; by default the CPU.
     max_bytes : `int`, optional
-        Largest size of a chunk of the product; by default what the memory allows.
+        Largest size of a chunk of the product, which is at least one row; by default
+        what the memory allows.
     host : `bool`, optional
         `True` copies each chunk to the host and keeps it within half of the free host
         memory: MPS copies a product too large back as zeros, without an exception. By
@@ -206,6 +208,8 @@ def torch_einsum_chunks(
     sizes = dict(zip((*vdem_indices, *response_indices), (*vdem_tensor.shape, *response_tensor.shape), strict=True))
     shape = tuple(sizes[index] for index in output_indices)
     size = math.prod(shape)
+    if not size:
+        return shape, iter(())  # no row to size a chunk by
     # Not along an axis the response shares (slit): only the VDEM operand is sliced.
     axis = next(
         (i for i, index in enumerate(vdem_indices) if index in output_indices and index not in response_indices), None
@@ -219,7 +223,7 @@ def torch_einsum_chunks(
     if host:
         rows.append(_available_memory_bytes(torch.device("cpu")) // 2 // host_bytes_per_row)
     if max_bytes is not None:
-        rows.append(max_bytes // host_bytes_per_row)
+        rows.append(max(1, max_bytes // host_bytes_per_row))
     rows_per_chunk = int(min(rows))
     if rows_per_chunk < 1 and torch_device.type == "cpu":
         rows_per_chunk = 1  # the host pages to disk rather than failing

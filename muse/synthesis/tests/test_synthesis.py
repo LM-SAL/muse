@@ -161,21 +161,27 @@ def test_vdem_synthesis_torch_in_chunks_matches_one_product(response, raster, mo
 
 def test_torch_einsum_chunks_are_the_product_of_torch_einsum_left_on_the_device() -> None:
     """
-    For a caller that reduces the product where it is made: a row at a time under a
-    ``max_bytes`` of one row, each a tensor.
+    For a caller that reduces the product where it is made: each a tensor, and a row at
+    a time under a ``max_bytes`` below one row, as a chunk is never less.
     """
     torch = pytest.importorskip("torch")
     rng = np.random.default_rng(0)
     vdem, detector_response = rng.random((3, 4, 5)), rng.random((2, 3, 4, 6))
     subscripts = ([0, 1, 2], [3, 0, 1, 4], [2, 3, 4])
     expected = _backends.torch_einsum(vdem, detector_response, *subscripts)
-    shape, chunks = _backends.torch_einsum_chunks(vdem, detector_response, *subscripts, max_bytes=expected[0].nbytes)
+    shape, chunks = _backends.torch_einsum_chunks(vdem, detector_response, *subscripts, max_bytes=1)
     chunks = list(chunks)
     assert shape == expected.shape
     assert [index[0] for index, _ in chunks] == [slice(row, row + 1) for row in range(5)]
     for index, chunk in chunks:
         assert isinstance(chunk, torch.Tensor)
         np.testing.assert_allclose(chunk.numpy(), expected[index], rtol=1e-6)
+
+
+def test_torch_einsum_gives_an_empty_product_for_a_vdem_without_rows() -> None:
+    pytest.importorskip("torch")
+    product = _backends.torch_einsum(np.empty((3, 4, 0)), np.ones((2, 3, 4, 6)), [0, 1, 2], [3, 0, 1, 4], [2, 3, 4])
+    assert product.shape == (0, 2, 6)
 
 
 def test_vdem_synthesis_torch_refuses_a_budget_below_one_row_on_an_accelerator(response, raster, monkeypatch) -> None:
