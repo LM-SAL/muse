@@ -645,11 +645,13 @@ def sum_lines_per_channel(data: xr.Dataset, *, sum_slits: bool = False) -> xr.Da
         raise ValueError(msg)
     channels, first_line = np.unique(data.channel.values, return_index=True)
     channels, first_line = channels[np.argsort(first_line)], np.sort(first_line)
-    # The first line of each channel gives the coordinates; the sums replace the variables.
-    result = data.isel(line=first_line).swap_dims(line="channel").drop_vars("line")
-    for name, variable in data.data_vars.items():
-        if "line" not in variable.dims:
-            continue
+    # The first line of each channel gives the coordinates. The sums replace the variables along line: a scalar
+    # placeholder keeps each one's place in the order, so that the selection copies none of them.
+    summed_names = [name for name, variable in data.data_vars.items() if "line" in variable.dims]
+    placeholders = data.assign(dict.fromkeys(summed_names, ((), 0)))
+    result = placeholders.isel(line=first_line).swap_dims(line="channel").drop_vars("line")
+    for name in summed_names:
+        variable = data[name]
         summed = variable.groupby("channel").sum(skipna=False, keep_attrs=True).sel(channel=channels)
         result[name] = summed.transpose(*("channel" if dim == "line" else dim for dim in variable.dims))
     if "line_wavelength" in data.coords and data.line_wavelength.dims == ("line",):

@@ -578,6 +578,16 @@ def test_sum_lines_per_channel_sums_the_slits_on_request(response, raster) -> No
     )
 
 
+def test_sum_lines_per_channel_keeps_the_variables_in_their_order(response) -> None:
+    # A variable without lines stays as it is, and each sum takes the place of the variable it replaces.
+    data = response.assign(exposure=("logT", np.ones(response.sizes["logT"])), twice=response.detector_response * 2)
+
+    out = synthesis_utils.sum_lines_per_channel(data)
+
+    assert list(out.data_vars) == ["detector_response", "exposure", "twice"]
+    xr.testing.assert_identical(out.exposure.variable, data.exposure.variable)
+
+
 def test_sum_lines_per_channel_keeps_a_nan_in_the_sum(response) -> None:
     holed = response.copy(deep=True)
     holed.detector_response[{"line": 0, "logT": 0}] = np.nan
