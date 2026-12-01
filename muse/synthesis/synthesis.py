@@ -1,4 +1,6 @@
+import operator
 from typing import TYPE_CHECKING
+from functools import reduce
 from collections.abc import Sequence
 
 import dask.array as da
@@ -50,10 +52,11 @@ def _check_shared_indexes(vdem: xr.DataArray, other: xr.DataArray, name: str) ->
             raise ValueError(msg)
 
 
-def _density_index(vdem: xr.DataArray, density: xr.DataArray, response: xr.Dataset) -> xr.DataArray:
+def _density_index(vdem: xr.DataArray, density: xr.DataArray, response: xr.Dataset) -> tuple[xr.DataArray, np.ndarray]:
     """
-    Each ``vdem`` bin's fractional position on the ``logD`` grid of ``response``, which
-    is sorted, at its ``density``, held at the ends beyond the grid.
+    Each ``vdem`` bin's fractional position on the sorted ``logD`` grid of ``response``
+    at its ``density``, held at the ends beyond the grid, and the planes of ``response``
+    in that order.
     """
     if "logD" in vdem.dims:
         msg = (
@@ -67,6 +70,8 @@ def _density_index(vdem: xr.DataArray, density: xr.DataArray, response: xr.Datas
         raise ValueError(msg)
     _check_shared_indexes(vdem, density, "density")
     grid = coord_as_unit(response, "logD", u.dex(u.cm**-3), "response.logD").values
+    order = np.argsort(grid, kind="stable")
+    grid = grid[order]
     if np.unique(grid).size < grid.size:
         msg = "response.logD repeats a density, so the planes to interpolate between are ambiguous"
         raise ValueError(msg)
@@ -79,7 +84,7 @@ def _density_index(vdem: xr.DataArray, density: xr.DataArray, response: xr.Datas
         # np.interp returns the only plane even for a NaN query.
         index = index.where(log_density.notnull())
     # np.interp returns float64; cast so a float32 VDEM keeps float32 planes and flux.
-    return index.astype(np.result_type(vdem.dtype, 0.0))
+    return index.astype(np.result_type(vdem.dtype, 0.0)), order
 
 
 def _validate_inputs(vdem: xr.Dataset, response: xr.Dataset, sum_over: Sequence[str]) -> tuple[u.UnitBase, u.UnitBase]:
@@ -224,13 +229,13 @@ def vdem_synthesis(
     if density is None:
         pairs = [(vdem.vdem, response.detector_response)]
     else:
-        response = response.sortby("logD")
         # The density's chunks carry over to each plane's share of the VDEM.
-        index = _density_index(vdem.vdem, _single_chunk_over(density, sum_over), response)
+        # The planes in logD order: sorting the response would copy it.
+        index, order = _density_index(vdem.vdem, _single_chunk_over(density, sum_over), response)
         # One plane at a time: all at once would hold the VDEM once per plane.
         pairs = (
-            (vdem.vdem * (1 - abs(index - plane)).clip(min=0), response.detector_response.isel(logD=plane, drop=True))
-            for plane in range(response.sizes["logD"])
+            (vdem.vdem * (1 - abs(index - plane)).clip(min=0), response.detector_response.isel(logD=at, drop=True))
+            for plane, at in enumerate(order)
         )
     dim_indices = {
         dim: index for index, dim in enumerate(dict.fromkeys((*vdem.vdem.dims, *response.detector_response.dims)))
@@ -257,7 +262,7 @@ def vdem_synthesis(
         return np.einsum(vdem_values, vdem_indices, detector_response, response_indices, output_indices, optimize=True)
 
     try:
-        flux = sum(
+        fluxes = (
             xr.apply_ufunc(
                 contract,
                 vdem_values,
@@ -270,6 +275,8 @@ def vdem_synthesis(
             )
             for vdem_values, detector_response in pairs
         )
+        # Each plane's flux adds into the first in place, where sum() would copy the total.
+        flux = reduce(operator.iadd, fluxes)
     except xr.AlignmentError as err:
         msg = (
             "vdem and response coordinates disagree on a shared dimension; "

@@ -455,6 +455,23 @@ def test_vdem_synthesis_interpolates_between_the_density_planes_either_side(vdem
     np.testing.assert_allclose(flux.transpose(*expected.dims).values, expected.values, rtol=1e-12)
 
 
+def test_vdem_synthesis_orders_the_planes_by_density_whatever_the_unit_of_logd(vdem) -> None:
+    # A magnitude falls as the density rises, so the stored order is the reverse of the density's.
+    response = fake_density_response()
+    in_magnitudes = response.assign_coords(logD=("logD", -2.5 * response.logD.values, {"units": "mag(1 / cm3)"}))
+    density = xr.DataArray(
+        10.0 ** np.resize([7.5, 8.5, 9.0, 9.75, 11.25, 12.5], vdem.sizes["y"]),
+        dims="y",
+        coords={"y": vdem.y},
+        attrs={"units": "cm-3"},
+    )
+
+    xr.testing.assert_allclose(
+        vdem_synthesis(vdem, in_magnitudes, density=density).flux,
+        vdem_synthesis(vdem, response, density=density).flux,
+    )
+
+
 def test_vdem_synthesis_gives_the_end_planes_for_a_float32_density_at_or_beyond_the_range(vdem) -> None:
     # In float32, 7.7 rounds down and 11.1 up, so the log of a float32 density at an end of this grid lies outside it.
     grid = xr.DataArray([7.7, 11.1], dims="logD", attrs={"units": "dex(1 / cm3)"})
