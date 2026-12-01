@@ -9,7 +9,6 @@ import numpy as np
 import periodictable as pt
 import xarray as xr
 from scipy.special import erf
-from tqdm import tqdm
 
 import astropy.constants as const
 import astropy.units as u
@@ -234,69 +233,44 @@ def _build_spectral_response(
             effective_area.interp(wavelength=line_centers).fillna(0).drop_vars("wavelength", errors="ignore")
         )
 
-    main_response_parts = {name: [] for name in main_lines}
-    for i, line_name in enumerate(line_names):
-        if line_name not in main_response_parts:
-            continue
-        line_response, template = _evaluate_gaussian_response(
-            wavelength_grid,
-            line_centers.isel(transition=i),
-            line_widths.isel(transition=i),
-            line_list.gofnt.isel(transition=i),
-            gaussian_norm,
-            edges=edges,
-            bin_method=bin_method,
-            area_at_center=None if area_at_center is None else area_at_center.isel(transition=i),
-        )
-        line_response = xr.DataArray(line_response, dims=template.dims, coords=template.coords)
-        line_response = line_response.expand_dims(line=[line_name])
-        line_response = line_response.assign_coords(
-            line_wavelength=("line", [line_list.wavelength.isel(transition=i).item()], {"units": str(u.AA)}),
-        )
-        main_response_parts[line_name].append(line_response)
-
-    # Most main lines map to a single transition; skip the concat + reduce copies there.
-    responses = [
-        parts[0]
-        if len(parts) == 1
-        else xr.concat(parts, dim="_transition", join="exact").sum("_transition", keep_attrs=True)
-        for parts in main_response_parts.values()
+    position = {name: i for i, name in enumerate(main_lines)}
+    # No contaminants line when every transition is a main line.
+    include_contaminants = include_contaminants and len(position) < len(set(line_names))
+    names = [*main_lines, *(["contaminants"] if include_contaminants else [])]
+    # Without contaminants, line_list holds only main lines.
+    row = np.array([position.get(name, len(main_lines)) for name in line_names])
+    summed, template = _summed_gaussians(
+        row,
+        len(names),
+        len(main_lines),
+        wavelength_grid,
+        line_centers,
+        line_widths,
+        line_list.gofnt / _NORMALIZATION,
+        gaussian_norm,
+        edges=edges,
+        bin_method=bin_method,
+        area_at_center=area_at_center,
+    )
+    wavelength = line_list.wavelength.values
+    # A line summed over transitions at different wavelengths has none, as a summed channel.
+    line_wavelength = [
+        float(w[0]) if np.ptp(w := wavelength[row == i]) == 0 else np.nan for i in range(len(main_lines))
     ]
-
-    if include_contaminants:
-        contaminant_indices = [i for i, name in enumerate(line_names) if name not in main_response_parts]
-        if contaminant_indices:
-            # A transition whose window misses the grid adds exactly zero; a broad-band list is mostly such.
-            width_dims = [dim for dim in line_widths.dims if dim != "transition"]
-            center_dims = [dim for dim in line_centers.dims if dim != "transition"]
-            half_window = _GAUSSIAN_WINDOW_SIGMA * line_widths.max(dim=width_dims)
-            lower = line_centers.min(dim=center_dims) - half_window
-            upper = line_centers.max(dim=center_dims) + half_window
-            on_grid = ((upper >= edges[0]) & (lower <= edges[-1])).values
-            # Keep one off-grid line so an all-off-grid list still yields a zero component.
-            contaminant_indices = [i for i in contaminant_indices if on_grid[i]] or contaminant_indices[:1]
-        contaminant_response = _create_contaminant_response(
-            line_list,
-            contaminant_indices,
-            wavelength_grid,
-            line_centers,
-            line_widths,
-            gaussian_norm,
-            edges=edges,
-            bin_method=bin_method,
-            area_at_center=area_at_center,
-        )
-    else:
-        contaminant_response = None
-
-    if contaminant_response is not None:
-        contaminant_response = contaminant_response.expand_dims(line=["contaminants"])
-        contaminant_response = contaminant_response.assign_coords(
-            line_wavelength=("line", [np.nan], {"units": str(u.AA)}),
-        )
-        responses.append(contaminant_response)
-
-    responses = xr.concat(responses, dim="line", coords="different", compat="equals", join="exact")
+    responses = xr.DataArray(
+        summed,
+        dims=("line", *template.dims, "wavelength_bin"),
+        coords={
+            # Variable-length strings, as a saved response stores them.
+            "line": np.array(names, dtype=object),
+            **template.coords,
+            "line_wavelength": (
+                "line",
+                [*line_wavelength, *([np.nan] if include_contaminants else [])],
+                {"units": str(u.AA)},
+            ),
+        },
+    )
     ds = xr.Dataset({"spectral_response": responses})
 
     if effective_area is not None:
@@ -448,36 +422,6 @@ def _wavelength_grid_in_angstrom(wavelength_grid: u.Quantity) -> xr.DataArray:
     return xr.DataArray(values, dims="wavelength_bin", attrs={"units": str(u.AA)})
 
 
-def _create_contaminant_response(
-    line_list: xr.Dataset,
-    contaminant_indices: list[int],
-    wavelength_grid: xr.DataArray,
-    line_centers: xr.DataArray,
-    line_widths: xr.DataArray,
-    gaussian_norm: float,
-    *,
-    edges: np.ndarray,
-    bin_method: str,
-    area_at_center: xr.DataArray | None = None,
-) -> xr.DataArray | None:
-    if not contaminant_indices:
-        return None
-    accumulator = None
-    for i in tqdm(contaminant_indices, desc="Spectral contaminants", unit="line"):
-        accumulator, template = _evaluate_gaussian_response(
-            wavelength_grid,
-            line_centers.isel(transition=i),
-            line_widths.isel(transition=i),
-            line_list.gofnt.isel(transition=i),
-            gaussian_norm,
-            accumulator=accumulator,
-            edges=edges,
-            bin_method=bin_method,
-            area_at_center=None if area_at_center is None else area_at_center.isel(transition=i),
-        )
-    return xr.DataArray(accumulator, dims=template.dims, coords=template.coords)
-
-
 def _validate_line_list(line_list: xr.Dataset) -> xr.Dataset:
     if "trans_index" in line_list.dims:
         msg = "line_list lies along trans_index, as muse 0.3 wrote line lists: rename that dimension to transition"
@@ -576,72 +520,80 @@ def _atomic_mass_from_atomic_number(atomic_number: xr.DataArray, elements, atomi
     return atomic_mass
 
 
-def _evaluate_gaussian_response(
+def _summed_gaussians(
+    row: np.ndarray,
+    n_rows: int,
+    n_main: int,
     wavelength_grid: xr.DataArray,
-    line_center: xr.DataArray,
-    line_width: xr.DataArray,
-    gofnt: xr.DataArray,
+    line_centers: xr.DataArray,
+    line_widths: xr.DataArray,
+    gofnt_scaled: xr.DataArray,
     gaussian_norm: float,
     *,
-    accumulator: np.ndarray | None = None,
     edges: np.ndarray,
     bin_method: str,
     area_at_center: xr.DataArray | None = None,
 ) -> tuple[np.ndarray, xr.DataArray]:
     """
-    Add one line's Gaussian to ``accumulator`` (a new full-grid array when `None`).
+    Sum each transition's Gaussian into its row, ``row[i]``; rows below ``n_main`` are
+    main lines.
 
-    ``area_at_center``, the effective area at the line center for each Doppler velocity,
-    scales the line.
+    Returns the sums along a leading row axis and a trailing ``wavelength_bin`` axis,
+    and a template with the dimensions and coordinates of one line between them.
+    ``area_at_center``, the effective area at the line center, scales each line.
     """
+    # One broadcast for all lines, then NumPy per line: xarray per line cost ~5 ms.
+    arrays = xr.broadcast(line_widths, gofnt_scaled, *([] if area_at_center is None else [area_at_center]))
+    dims = [dim for dim in arrays[0].dims if dim != "transition"]
+    # Centers keep length-one axes, not a block of the whole template each.
+    centers = line_centers.expand_dims([dim for dim in dims if dim not in line_centers.dims])
+    width, scaled, *area, center = (array.transpose("transition", *dims).data for array in (*arrays, centers))
+    # Coordinates along transition belong to one transition, not to a line.
+    per_transition = [name for name, coord in arrays[1].coords.items() if "transition" in coord.dims]
+    template = arrays[1].drop_vars(per_transition).isel(transition=0)
     average = bin_method == "average"
-    center, width_for_bounds = xr.broadcast(line_center, line_width)
-    half_window = _GAUSSIAN_WINDOW_SIGMA * width_for_bounds
-    window_lower, window_upper = np.min((center - half_window).data), np.max((center + half_window).data)
-    if average:
-        # Every bin overlapping the window, so a line narrower than a bin lands in the bin holding it.
-        start = max(0, int(np.searchsorted(edges, window_lower, side="right")) - 1)
-        stop = min(wavelength_grid.size, int(np.searchsorted(edges, window_upper, side="left")))
-    else:
-        start = np.searchsorted(wavelength_grid.data, window_lower, side="left")
-        stop = np.searchsorted(wavelength_grid.data, window_upper, side="right")
-
-    # Broadcast only the window: the full grid makes ~5 GB of temporaries per line in the 108 band.
-    window_points = (
-        xr.DataArray(edges[start : stop + 1], dims="wavelength_bin")
-        if average
-        else wavelength_grid.isel(wavelength_bin=slice(start, stop))
-    )
-    shift = (window_points - line_center).broadcast_like(gofnt)
-    width, shift = xr.broadcast(line_width, shift)
-    gofnt_scaled = (gofnt / _NORMALIZATION).broadcast_like(width)
-    gofnt_scaled, width, shift = xr.broadcast(gofnt_scaled, width, shift)
-    wavelength_axis = gofnt_scaled.get_axis_num("wavelength_bin")
-    if average:
-        gofnt_scaled = gofnt_scaled.isel(wavelength_bin=slice(None, -1))
-        block = _bin_averaged_gaussian(
-            gofnt_scaled.data, shift.data, width.data, np.diff(edges[start : stop + 1]), wavelength_axis
-        )
-    else:
-        block = numexpr.evaluate(
-            _GAUSSIAN_EXPRESSION,
-            local_dict={
-                "scaled": gofnt_scaled.data,
-                "shift": shift.data,
-                "width": width.data,
-                "gaussian_norm": gaussian_norm,
-            },
-        )
-    if area_at_center is not None:
-        block = block * area_at_center.broadcast_like(gofnt_scaled).transpose(*gofnt_scaled.dims).data
-    if accumulator is None:
-        full_shape = list(gofnt_scaled.shape)
-        full_shape[wavelength_axis] = wavelength_grid.size
-        accumulator = np.zeros(tuple(full_shape), dtype=gofnt_scaled.dtype)
-    index = [slice(None)] * accumulator.ndim
-    index[wavelength_axis] = slice(start, stop)
-    accumulator[tuple(index)] += block
-    return accumulator, gofnt_scaled
+    n_bins = wavelength_grid.size
+    summed = np.zeros((n_rows, *template.shape, n_bins), dtype=scaled.dtype)
+    for i in range(row.size):
+        half_window = _GAUSSIAN_WINDOW_SIGMA * width[i]
+        window_lower, window_upper = np.min(center[i] - half_window), np.max(center[i] + half_window)
+        if average:
+            # Every bin overlapping the window, so a line narrower than a bin lands in the bin holding it.
+            start = max(0, int(np.searchsorted(edges, window_lower, side="right")) - 1)
+            stop = min(n_bins, int(np.searchsorted(edges, window_upper, side="left")))
+        else:
+            start = np.searchsorted(wavelength_grid.data, window_lower, side="left")
+            stop = np.searchsorted(wavelength_grid.data, window_upper, side="right")
+        if stop <= start:
+            # The window misses the grid; a broad-band list is mostly such lines.
+            continue
+        # Only the window: the full grid makes ~5 GB of temporaries per line in the 108 band.
+        line_center, line_width, line_scaled = center[i][..., None], width[i][..., None], scaled[i][..., None]
+        if average:
+            block = _bin_averaged_gaussian(
+                line_scaled,
+                edges[start : stop + 1] - line_center,
+                line_width,
+                np.diff(edges[start : stop + 1]),
+                line_scaled.ndim - 1,
+            )
+        else:
+            block = numexpr.evaluate(
+                _GAUSSIAN_EXPRESSION,
+                local_dict={
+                    "scaled": line_scaled,
+                    "shift": wavelength_grid.data[start:stop] - line_center,
+                    "width": line_width,
+                    "gaussian_norm": gaussian_norm,
+                },
+            )
+        if area:
+            block = block * area[0][i][..., None]
+        if row[i] < n_main:
+            # Each transition of a main line is a response of its own, in gofnt's dtype; contaminants add unrounded.
+            block = block.astype(summed.dtype, copy=False)
+        summed[row[i], ..., start:stop] += block
+    return summed, template
 
 
 def _bin_averaged_gaussian(
