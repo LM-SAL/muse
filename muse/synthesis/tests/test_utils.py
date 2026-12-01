@@ -479,6 +479,16 @@ def test_apply_exposure_time_turns_a_rate_into_counts() -> None:
     assert spectrum.attrs["history"] == ["vdem_synthesis()"]
 
 
+def test_apply_exposure_time_keeps_a_float32_flux_float32() -> None:
+    # A float32 flux came back float64, twice the memory, with each count rounded otherwise.
+    spectrum = _rate_spectrum().astype(np.float32)
+
+    out = synthesis_utils.apply_exposure_time(spectrum, 0.6 * u.s)
+
+    assert out.flux.dtype == np.float32
+    np.testing.assert_array_equal(out.flux.values, spectrum.flux.values * np.float32(0.6))
+
+
 def test_remove_exposure_time_undoes_apply_exposure_time() -> None:
     spectrum = _rate_spectrum()
 
