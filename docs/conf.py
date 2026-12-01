@@ -193,9 +193,12 @@ autoclass_content = "both"
 
 gallery_mode = os.environ.get("MUSE_GALLERY_MODE", "unskipped")
 gallery_parallel = int(os.environ.get("MUSE_GALLERY_PARALLEL", "1"))
+# Examples the default gallery renders without running, listed by file name so that skipping one keeps its page's
+# address. They need a local CHIANTI database or a large download; MUSE_GALLERY_MODE=all runs them.
+UNRUN = ("00_prepare_chianti_line_lists", "01_create_vdem", "03_prepare_chianti_line_lists")
 sphinx_gallery_conf = {
     "backreferences_dir": str(Path("generated") / "modules"),
-    "filename_pattern": ".*" if gallery_mode == "all" else r"(?<!_skip)\.py$",
+    "filename_pattern": ".*" if gallery_mode == "all" else rf"^(?!.*[/\\](?:{'|'.join(UNRUN)})\.py$)",
     "examples_dirs": str(Path("..") / "examples"),
     "subsection_order": [
         "../examples/synthesis_tutorial",

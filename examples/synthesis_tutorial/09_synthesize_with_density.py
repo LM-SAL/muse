@@ -29,10 +29,10 @@ from muse.variables import DEFAULTS_MUSE
 ##############################################################################
 # First we will load the VDEM and the emission-measure-weighted mean electron
 # density of each of its bins, both saved by
-# :ref:`tutorial 01 <sphx_glr_generated_gallery_synthesis_tutorial_01_create_vdem_skip.py>`.
+# :ref:`tutorial 01 <sphx_glr_generated_gallery_synthesis_tutorial_01_create_vdem.py>`.
 #
 # Next we will load two 171 Å line lists made as in
-# :ref:`tutorial 03 <sphx_glr_generated_gallery_synthesis_tutorial_03_prepare_chianti_line_lists_skip.py>`:
+# :ref:`tutorial 03 <sphx_glr_generated_gallery_synthesis_tutorial_03_prepare_chianti_line_lists.py>`:
 # one at a fixed pressure, and one with ``density`` instead of ``pressure``:
 #
 # .. code-block:: python
