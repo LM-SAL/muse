@@ -232,10 +232,13 @@ def vdem_synthesis(
         # The density's chunks carry over to each plane's share of the VDEM.
         # The planes in logD order: sorting the response would copy it.
         index, order = _density_index(vdem.vdem, _single_chunk_over(density, sum_over), response)
+        # A coordinate along logD is one plane's, meaningless on the blended flux.
+        planes = response.detector_response.drop_vars(
+            [name for name, coord in response.detector_response.coords.items() if "logD" in coord.dims]
+        )
         # One plane at a time: all at once would hold the VDEM once per plane.
         pairs = (
-            (vdem.vdem * (1 - abs(index - plane)).clip(min=0), response.detector_response.isel(logD=at, drop=True))
-            for plane, at in enumerate(order)
+            (vdem.vdem * (1 - abs(index - plane)).clip(min=0), planes.isel(logD=at)) for plane, at in enumerate(order)
         )
     dim_indices = {
         dim: index for index, dim in enumerate(dict.fromkeys((*vdem.vdem.dims, *response.detector_response.dims)))
@@ -275,7 +278,7 @@ def vdem_synthesis(
             )
             for vdem_values, detector_response in pairs
         )
-        # Each plane's flux adds into the first in place, where sum() would copy the total.
+        # Add in place: sum() would copy the total at each plane.
         flux = reduce(operator.iadd, fluxes)
     except xr.AlignmentError as err:
         msg = (

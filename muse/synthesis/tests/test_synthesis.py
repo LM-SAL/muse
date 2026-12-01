@@ -488,6 +488,17 @@ def test_vdem_synthesis_gives_the_end_planes_for_a_float32_density_at_or_beyond_
     np.testing.assert_allclose(flux.transpose(*expected.dims).values, expected.values, rtol=1e-6)
 
 
+@pytest.mark.parametrize("planes", [[1], [1, 3], [1, 3, 0], [0, 1, 2, 3]])
+def test_vdem_synthesis_drops_a_response_coordinate_along_logd_with_a_density(vdem, planes) -> None:
+    # An odd number of planes let one plane's coordinate through.
+    response = fake_density_response()
+    peak = xr.DataArray(np.outer(response.logD.values, np.ones(response.sizes["line"])), dims=("logD", "line"))
+    response = response.assign_coords(peak=peak).isel(logD=planes)
+    density = xr.DataArray(np.full(vdem.sizes["y"], 1e9), dims="y", coords={"y": vdem.y}, attrs={"units": "cm-3"})
+
+    assert "peak" not in vdem_synthesis(vdem, response, density=density).coords
+
+
 def test_vdem_synthesis_keeps_the_density_axis_of_the_response_without_a_density(vdem) -> None:
     response = fake_density_response()
 
