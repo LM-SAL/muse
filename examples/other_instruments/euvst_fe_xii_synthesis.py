@@ -112,3 +112,5 @@ line_moments["2nd"].plot(x="x", y="y", ax=axes[2], robust=True)
 axes[2].set_title("2nd moment (line width)")
 
 plt.show()
+
+vdem.close()

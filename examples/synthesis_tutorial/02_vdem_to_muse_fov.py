@@ -75,3 +75,5 @@ vdem_muse_fov_original = reshape_slit_step_to_x(vdem_muse_fov_slit)
 print(vdem_muse_fov_original)
 
 plt.show()
+
+vdem.close()

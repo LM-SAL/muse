@@ -74,3 +74,5 @@ for row, line in enumerate(moment_maps.line.values):
     axes[row, 2].set_title(f"{line} 2nd moment")
 
 plt.show()
+
+spectrum.close()

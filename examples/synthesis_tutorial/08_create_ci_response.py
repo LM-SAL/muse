@@ -81,3 +81,5 @@ image.plot(
 ax.set_title("Synthesized MUSE CI 195 Å image")
 
 plt.show()
+
+vdem.close()

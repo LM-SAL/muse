@@ -95,3 +95,6 @@ intensity.flux.sel(line="Fe IX 171.073").isel(pressure=0).plot(
 )
 ax.set_title("Synthesized Fe IX 171.073 intensity over the full FOV")
 plt.show()
+
+vdem.close()
+spectrum.close()
