@@ -1,12 +1,9 @@
 [project]
 name = "muse"
 description = "A library to reduce and analyze data from the MUSE Mission."
-readme = { file = "README.rst", content-type = "text/x-rst" }
 requires-python = ">=3.13"
+readme = { file = "README.rst", content-type = "text/x-rst" }
 license-files = ["licenses/LICENSE.rst"]
-authors = [
-  { name = "MUSE Instrument Team", email = "nfreij@seti.org" },
-]
 classifiers = [
   "Development Status :: 2 - Pre-Alpha",
   "Intended Audience :: Science/Research",
@@ -17,6 +14,9 @@ classifiers = [
   "Programming Language :: Python :: 3.13",
   "Programming Language :: Python :: 3.14",
   "Topic :: Scientific/Engineering :: Physics",
+]
+authors = [
+  { name = "MUSE Instrument Team", email = "nfreij@seti.org" },
 ]
 urls.Documentation = "https://muse.readthedocs.io/en/latest/"
 urls.Download = "https://pypi.org/project/muse"
