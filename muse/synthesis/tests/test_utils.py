@@ -586,6 +586,7 @@ def test_sum_lines_per_channel_keeps_the_variables_in_their_order(response) -> N
 
     assert list(out.data_vars) == ["detector_response", "exposure", "twice"]
     xr.testing.assert_identical(out.exposure.variable, data.exposure.variable)
+    np.testing.assert_array_equal(out.twice, 2 * out.detector_response)  # summed per channel too, not left per line
 
 
 def test_sum_lines_per_channel_keeps_a_nan_in_the_sum(response) -> None:
