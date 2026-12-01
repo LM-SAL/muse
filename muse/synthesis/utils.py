@@ -564,7 +564,8 @@ def apply_exposure_time(spectrum: xr.Dataset, exposure_time: u.Quantity) -> xr.D
         msg = f"exposure_time must be finite and positive, got {exposure_time}"
         raise ValueError(msg)
     exposure_time = exposure_time.to(u.s)  # a statement so add_history records the time in seconds
-    flux = (spectrum.flux * exposure_time.to_value(time_base)).assign_attrs(
+    # float: the NumPy float64 that to_value returns would turn a float32 flux into float64
+    flux = (spectrum.flux * float(exposure_time.to_value(time_base))).assign_attrs(
         {**spectrum.flux.attrs, "units": str(flux_unit * time_base)}
     )
     result = spectrum.assign(flux=flux).assign_coords(
