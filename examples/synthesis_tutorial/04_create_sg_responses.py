@@ -4,7 +4,7 @@
 =============================
 
 Here we will create the main line responses from the CHIANTI line lists of the
-:ref:`previous step <sphx_glr_generated_gallery_synthesis_tutorial_03_prepare_chianti_line_lists_skip.py>`,
+:ref:`previous step <sphx_glr_generated_gallery_synthesis_tutorial_03_prepare_chianti_line_lists.py>`,
 and map them onto the 35 MUSE spectrograph slits.
 """
 

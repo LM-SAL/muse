@@ -18,7 +18,7 @@ from muse.variables import DEFAULTS_MUSE
 
 ##############################################################################
 # We fetch the 171 Å line list at a fixed pressure, made as in
-# :ref:`tutorial 03 <sphx_glr_generated_gallery_synthesis_tutorial_03_prepare_chianti_line_lists_skip.py>`,
+# :ref:`tutorial 03 <sphx_glr_generated_gallery_synthesis_tutorial_03_prepare_chianti_line_lists.py>`,
 # and set the wavelength grid, instrumental width and effective area of the response.
 
 line_list = open_example_dataset("muse_chianti_line_list_171_FeIX171.073_sun_coronal_2021_chianti.zarr.zip")

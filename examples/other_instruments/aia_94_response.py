@@ -43,7 +43,7 @@ ax.set(yscale="log", title="AIA 94 Å effective area")
 # Iron lines dominate the 94 Å channel (Fe XVIII in flares and hot active
 # regions or Fe VIII-Fe X in cooler plasma for example), so the line list of the
 # :ref:`CHIANTI preparation example
-# <sphx_glr_generated_gallery_other_instruments_00_prepare_chianti_line_lists_skip.py>`
+# <sphx_glr_generated_gallery_other_instruments_00_prepare_chianti_line_lists.py>`
 # keeps only the iron lines. Primarily, done to reduce the size of the line list.
 
 line_list = open_example_dataset("aia_chianti_line_list_94_Fe_sun_coronal_2021_chianti.zarr.zip")
