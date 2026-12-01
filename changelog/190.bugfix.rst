@@ -1,0 +1,1 @@
+`muse.synthesis.apply_exposure_time` returns a float32 flux as float32, where it returned float64.
