@@ -155,6 +155,10 @@ jobs:
           enable-cache: false
       - run: uv build --sdist
       - run: uvx twine check dist/*
+      # A release reads the muse-data release _DATA_RELEASE names, which no other job of a tag contacts.
+      - name: Check that the example data of the release are on muse-data
+        if: github.ref_type == 'tag'
+        run: python3 tools/check_example_data.py --frozen
       # The test jobs install every extra, so only here does muse meet a plain `pip install muse`
       - name: Import every package of the sdist installed without extras
         run: |

@@ -22,6 +22,7 @@ prune .github
 prune .circleci
 prune build
 prune changelog
+prune tools
 global-exclude *.pyc *.o
 # This subpackage is only used in development checkouts
 # and should not be included in built tarballs
