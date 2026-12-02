@@ -831,10 +831,15 @@ def _write_sg_products(
         return
     contaminants = (
         photon_response(ranked, main_lines=None, include_contaminants=True)
-        .assign_coords(line=[f"{_channel(area)} contaminants"])
+        .assign_coords(
+            line=[f"{_channel(area)} contaminants"],
+            line_wavelength=("line", [float(ranked.wavelength[0])], _ANGSTROM),
+        )
         .assign_attrs(number_of_lines=ranked.sizes["transition"])
     )
-    on_detector = map_response_to_sg_detector(contaminants, channel=channel, instrument_defaults=instrument_defaults)
+    # At the first main line, not the brightest contaminant, so that a reader derives one geometry per channel.
+    at_main_line = contaminants.assign_coords(line_wavelength=("line", [float(main.line_wavelength[0])], _ANGSTROM))
+    on_detector = map_response_to_sg_detector(at_main_line, channel=channel, instrument_defaults=instrument_defaults)
     write(contaminants, on_detector, "contaminants")
 
 
