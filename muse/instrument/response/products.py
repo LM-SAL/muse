@@ -25,6 +25,7 @@ from muse.instrument.atomic.cache import (
     load_or_create_continuum,
     load_or_create_line_list,
 )
+from muse.instrument.atomic.continuum import _centers_to_edges
 from muse.instrument.atomic.linelist import boost_transitions, rank_line_list, select_transitions
 from muse.instrument.effective_area import (
     _DETECTOR_ATTRS,
@@ -35,7 +36,6 @@ from muse.instrument.response.detector import map_response_to_ci_detector, map_r
 from muse.instrument.response.io import save_response, save_spectral_response
 from muse.instrument.response.radiometry import transform_response_units
 from muse.instrument.response.spectral import (
-    _centers_to_edges,
     create_continuum_response,
     create_log_wavelength_edges,
     create_spectral_response,
