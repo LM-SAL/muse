@@ -510,7 +510,10 @@ def test_a_resumed_call_keeps_only_products_made_with_its_settings(inputs, tmp_p
 def test_a_resumed_call_keeps_only_products_of_a_line_list_over_its_range(inputs, tmp_path):
     options = {"line_list_file": None, "include_continuum": False, "skip_existing": True}
     first = _ci(inputs, tmp_path, **options)
+    written = [(path.stat().st_ino, path.stat().st_mtime_ns) for path in first]
     assert _ci(inputs, tmp_path, **options) == first
+    # Kept as they are, not written again.
+    assert [(path.stat().st_ino, path.stat().st_mtime_ns) for path in first] == written
     # The default range spans the call's files, and a cube may take lines off its curve.
     wider = [inputs["area"], _area_file(tmp_path / "other", channel=195, wavelength=(185.0, 205.0))]
 
