@@ -38,7 +38,7 @@ doppler_velocity = [0] * u.km / u.s
 # It is the 1/e (most probable) velocity ξ, which broadens a line at wavelength λ
 # by a Gaussian standard deviation of λξ / (c√2), added in quadrature to the
 # thermal and instrumental widths.
-# The goal is to mimic the effect of unresolved motions such as Alfvén-wave
+# It mimics unresolved motions such as Alfvén-wave
 # turbulence in the Alfvén Wave Solar Model (AWSoM; e.g. :cite:t:`shi_2022`).
 
 waveband_response = create_spectral_response(

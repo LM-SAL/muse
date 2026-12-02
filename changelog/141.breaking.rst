@@ -1,1 +1,1 @@
-``wavelength_to_doppler`` stores the Doppler shift of each detector pixel as ``detector_doppler_velocity``, so that ``doppler_velocity`` names only the velocity axis of a VDEM or response. Read the new name after ``wavelength_to_doppler``; ``calculate_moments`` and ``doppler_to_wavelength`` default to it.
+``wavelength_to_doppler`` stores the Doppler shift of each detector pixel as ``detector_doppler_velocity`` instead of ``doppler_velocity``, and ``calculate_moments`` and ``doppler_to_wavelength`` default to the new name.

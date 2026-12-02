@@ -129,8 +129,7 @@ def test_moments_pipeline_keeps_dask_inputs_lazy(response, raster) -> None:
 
 
 def test_calculate_moments_leaves_out_a_non_finite_doppler_velocity() -> None:
-    # Flux without a finite velocity counts in the 0th moment only. Lazy, as on dask arrays the zero
-    # weight times an infinite velocity warned, and warnings are errors.
+    # Flux without a finite velocity counts in the 0th moment only; lazy, where 0 * inf would warn.
     flux = dask_array.from_array(np.array([5.0, 3.0, 2.0]), chunks=1)
     spectrum = xr.Dataset(
         data_vars={"flux": (("detector_x_pixel",), flux, {"units": "ph / s"})},
@@ -279,7 +278,7 @@ def test_create_simple_vdem_flow_towards_observer_is_blueshifted() -> None:
 @pytest.mark.parametrize(
     ("name", "grid"),
     [
-        # Binned with its first spacing, this grid put a 30 km/s flow towards the observer at -10 km/s.
+        # Binned with its first spacing, this grid would put a 30 km/s flow towards the observer at -10 km/s.
         ("velocity_grid", np.array([0.0, 10.0, 40.0]) * u.km / u.s),
         ("logT_grid", np.array([4.5, 5.0, 6.0]) * u.dex(u.K)),
         ("logT_grid", np.array([5.0, 5.1, 5.2001]) * u.dex(u.K)),  # uneven by more than a few float32 rounding steps
@@ -326,8 +325,7 @@ def test_create_simple_vdem_internal_x_slices_are_exact() -> None:
 
 
 def test_create_simple_vdem_integration_axis_matches_transposed_input() -> None:
-    # Feeding cubes with the LOS axis moved first plus the matching integration_axis must reproduce
-    # the default-axis result; ne_nh varies along every axis so a mix-up cannot cancel.
+    # ne_nh varies along every axis so a mix-up cannot cancel.
     inputs = _tiny_vdem_inputs()
     inputs["ne_nh"] = np.linspace(1.0, 2.0, 12).reshape(2, 3, 2) * u.cm**-6
     default = synthesis_utils.create_simple_vdem(**inputs)
@@ -480,7 +478,6 @@ def test_apply_exposure_time_turns_a_rate_into_counts() -> None:
 
 
 def test_apply_exposure_time_keeps_a_float32_flux_float32() -> None:
-    # A float32 flux came back float64, twice the memory, with each count rounded otherwise.
     spectrum = _rate_spectrum().astype(np.float32)
 
     out = synthesis_utils.apply_exposure_time(spectrum, 0.6 * u.s)

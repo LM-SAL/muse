@@ -111,9 +111,7 @@ def create_simple_vdem(
         1D temperature bin centers, increasing and evenly spaced, in dex(K) like the ``logT`` of a response, e.g.
         ``np.arange(5.5, 7.6, 0.1) * u.dex(u.K)``.
     temperature_bin_method : {"span", "linear"}, optional
-        How each cell's emission spreads over the ``logT`` bins, by default ``"span"``: over the log T
-        interval from the previous cell along the line of sight to its own, or with ``"linear"``
-        between the two centers nearest its own log T, as for its velocity. See Notes.
+        How each cell's emission spreads over the ``logT`` bins (see Notes), by default ``"span"``.
     integration_axis : int, optional
         Axis of the 3D arrays to integrate along, by default 2, entered at index 0.
         ``x`` and ``y`` label the other two axes in their order.
@@ -306,8 +304,7 @@ def create_simple_vdem(
         # The flat (velocity_bin, y) index has no z axis, so np.bincount sums the line of sight.
         n_velocity_y = n_velocity_bins * n_y
         velocity_y_index = velocity_bin * n_y + np.nonzero(voxel_mask)[0]
-        # Each point also goes to the next velocity bin up, n_y further on in the flat index, in
-        # proportion to how far the velocity is past its own bin center.
+        # The next velocity bin up is n_y further on in the flat index.
         point_index = point_bins * n_velocity_y + velocity_y_index[point_voxel]
         binned = np.bincount(
             np.concatenate((point_index, point_index + n_y)),
@@ -411,7 +408,7 @@ def calculate_moments(
 
     masked_spectrum = spectrum
     if maximum_doppler_velocity is not None:
-        # ~(>) keeps NaN Doppler coordinates in, as the old 0/1 mask did.
+        # ~(>), not <=, so a NaN Doppler velocity is kept.
         maximum_speed = maximum_doppler_velocity.to_value(u.km / u.s)
         masked_flux = spectrum[variable_name].where(~(np.abs(spectrum[doppler_name]) > maximum_speed), 0)
         masked_spectrum = spectrum.assign({variable_name: masked_flux})
@@ -636,9 +633,9 @@ def sum_lines_per_channel(data: xr.Dataset, *, sum_slits: bool = False) -> xr.Da
 
     Notes
     -----
-    Sum after converting photons to electrons or DN: a channel whose lines differ in
-    wavelength has no single photon energy, and `muse.instrument.transform_flux_units`
-    refuses to take it across the photon step.
+    A channel whose lines differ in wavelength has no single photon energy: convert photons
+    to electrons or DN with `muse.instrument.transform_flux_units` before this sum, or after
+    it with ``wavelength="detector_wavelength"`` while the slits are not summed.
     """
     if "line" not in data.dims or "channel" not in data.coords or data.channel.dims != ("line",):
         msg = "data must have a line dimension and a channel coordinate along it"

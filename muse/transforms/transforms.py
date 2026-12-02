@@ -47,7 +47,7 @@ def _resample_weights(coord_values: np.ndarray, n_pixels: int, samples_per_pixel
     Matrix mapping samples at ``coord_values`` onto ``n_pixels`` output pixels.
 
     Row ``i`` linearly interpolates the input onto ``samples_per_pixel`` evenly spaced
-    points in pixel ``i`` and averages them, so one product interpolates and averages.
+    points in pixel ``i`` and averages them.
     """
     fine = np.linspace(coord_values[0], coord_values[-1], n_pixels * samples_per_pixel)
     right = np.clip(np.searchsorted(coord_values, fine, side="right"), 1, coord_values.size - 1)
@@ -68,10 +68,8 @@ def _resample_axis_to_pixel(ds: xr.Dataset, axis: str, pixel_arcsec: float, over
     is much coarser, and otherwise sub-interpolates before averaging. A size-1 axis is
     returned unchanged; ``coord`` must be strictly increasing and roughly evenly spaced.
 
-    The pipeline is one linear map applied per block, so dask inputs stay lazy and
-    chained x/y resampling streams. Only data variables along ``axis`` are resampled;
-    the ``axis`` coordinate and the other coordinates along it are dropped (`match_fov`
-    rebuilds ``x`` and ``y``).
+    Dask inputs stay lazy. Only data variables along ``axis`` are resampled; the
+    coordinates along it are dropped (`match_fov` rebuilds ``x`` and ``y``).
     """
     coord = ds[axis]
     if coord.size <= 1:

@@ -100,13 +100,13 @@ def map_response_to_sg_detector(
     Pass ``channel`` for the MUSE SG geometry, or give the geometry explicitly. Apply the
     effective area first, in `muse.instrument.create_spectral_response`.
 
-    The response is sampled at each pixel center, not integrated over the pixel, so
-    lines narrower than about a pixel are not resolved accurately.
+    The response is sampled at each pixel center, so lines narrower than about a pixel
+    are not resolved accurately.
 
     .. warning::
 
-        Radiometric units pass through, so convert them first
-        with `muse.instrument.transform_response_units`.
+        Radiometric units pass through; convert them with
+        `muse.instrument.transform_response_units`.
 
     Parameters
     ----------
@@ -275,11 +275,10 @@ def map_response_to_ci_detector(response: xr.Dataset, *, channel: u.Quantity) ->
     ----------
     response : `xarray.Dataset`
         With ``spectral_response``, ``wavelength_grid`` and ``line_wavelength``, on a
-        grid that may be non-uniform. With ``wavelength_bounds``, as from
-        `muse.instrument.create_spectral_response` and
-        `muse.instrument.create_continuum_response`, the bins times their widths are
-        summed, which is exact for ``bin_method="average"``; without, the trapezoidal
-        rule runs between the bin centers.
+        grid that may be non-uniform. With ``wavelength_bounds``, each bin times its
+        width is summed, exact for the ``bin_method="average"`` of
+        `muse.instrument.create_spectral_response`; without, the trapezoidal rule is
+        used.
     channel : `astropy.units.Quantity`
         Nominal channel wavelength recorded in the output coordinates.
 

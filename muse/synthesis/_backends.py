@@ -1,5 +1,5 @@
 """
-Array backends of `vdem_synthesis`, kept out of the public ``muse.utils``.
+Array backends of `vdem_synthesis`.
 """
 
 import math
@@ -18,8 +18,6 @@ if TYPE_CHECKING:
 def _resolve_backend(device: "str | torch.device | None" = None, backend: str = "numpy") -> str:
     """
     Validate ``backend`` and return ``"numpy"`` or ``"torch"``.
-
-    Torch is opt-in, so the array library and dtype never change with what is installed.
 
     Parameters
     ----------
@@ -161,10 +159,9 @@ def torch_einsum_chunks(
     Contract ``vdem`` with ``detector_response`` in float32, a chunk at a time.
 
     Chunks run along the first ``vdem`` axis kept in the output and not shared with the
-    response, each within half of what the device may still allocate. A chunk costs twice
-    its vdem and output on the device (einsum's permuted copies), next to twice the
-    response. The chunks are sized at the call and read ``vdem`` as they are made, so
-    iterate at once and leave ``vdem`` as it is until the last one.
+    response, each within half of what the device may still allocate. The chunks are
+    sized at the call and read ``vdem`` as they are made, so iterate at once and leave
+    ``vdem`` as it is until the last one.
 
     Parameters
     ----------
@@ -179,8 +176,7 @@ def torch_einsum_chunks(
         what the memory allows.
     host : `bool`, optional
         `True` copies each chunk to the host and keeps it within half of the free host
-        memory: MPS copies a product too large back as zeros, without an exception. By
-        default `False`, for a caller that reduces a chunk where it is made.
+        memory. By default `False`, for a caller that reduces a chunk where it is made.
 
     Returns
     -------
@@ -215,6 +211,7 @@ def torch_einsum_chunks(
         (i for i, index in enumerate(vdem_indices) if index in output_indices and index not in response_indices), None
     )
     n_rows = 1 if axis is None else vdem_tensor.shape[axis]
+    # Twice each float32 operand and output on the device: einsum makes permuted copies.
     device_bytes_per_row = 8 * (vdem_tensor.numel() + size) // n_rows
     host_bytes_per_row = 4 * size // n_rows
     # The allocator's cached blocks count as allocated: a solve just before would leave no budget.

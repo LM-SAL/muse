@@ -149,8 +149,7 @@ def _map_ion_groups(function, ions: list, workers: int, *args, single_ions: bool
     One worker or one ion makes one group of all ``ions`` and starts no process.
     Otherwise each worker gets every n-th ion, as the ions of one element are neighbors
     and differ widely in cost. With ``single_ions`` each ion is its own group, those
-    with the most levels first, for work whose cost grows with the levels, as a line
-    list's does.
+    with the most levels first, for work whose cost grows with the levels.
     """
     if workers < 1 and workers != -1:
         msg = f"workers must be at least 1, or -1 for every CPU this process may use, got {workers}"

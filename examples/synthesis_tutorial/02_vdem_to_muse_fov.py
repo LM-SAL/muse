@@ -16,17 +16,15 @@ from muse.data import open_example_dataset
 from muse.transforms import match_fov, reshape_slit_step_to_x, reshape_x_to_slit_step
 
 ##############################################################################
-# First we will load a VDEM. For this set of tutorials, we have pre-computed
-# and saved the outputs from each stage.
+# First we will load the example VDEM.
 
 vdem = open_example_dataset("muse_example_vdem.zarr.zip", chunked=True)
 
 print(vdem)
 
 ##############################################################################
-# Since MUSE samples its field of view with 35 slits at 11 raster positions.
-# To match the VDEM to MUSE's FOV and instrument parameters,
-# we will use :func:`muse.transforms.match_fov`.
+# MUSE samples its field of view with 35 slits at 11 raster positions;
+# :func:`muse.transforms.match_fov` matches the VDEM to it.
 
 vdem_muse_fov = match_fov(vdem)
 

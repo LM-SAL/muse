@@ -60,8 +60,7 @@ def save_response(
 
     Notes
     -----
-    Zarr uses Blosc/Zstd level 3 with bit-shuffle, netCDF zlib level 1 with shuffle, each
-    chosen by benchmark on the full 171 response.
+    Zarr uses Blosc/Zstd level 3 with bit-shuffle, netCDF zlib level 1 with shuffle.
     """
     _validate_response(response, "response")
     response_file = _check_destination(response_file)
@@ -88,6 +87,7 @@ def _write_chunked(chunked: xr.Dataset, response_file: Path, variable: str) -> N
     """
     Write a chunked dataset with the compression every response file gets.
     """
+    # Both compressions chosen by benchmark on the full 171 response.
     if response_file.suffix.lower() in _ZARR_SUFFIXES:
         compressor = BloscCodec(cname="zstd", clevel=3, shuffle="bitshuffle")
         _to_zarr(chunked, response_file, encoding={variable: {"compressors": (compressor,)}})
@@ -126,20 +126,6 @@ def _response_chunks(response: xr.Dataset, overrides: Mapping[str, int] | None) 
 def _validate_response(response: xr.Dataset, label: str) -> None:
     """
     Reject a response not in the layout `save_response` writes.
-
-    Parameters
-    ----------
-    response : `xarray.Dataset`
-        Must hold ``detector_response``, ``logT`` and ``doppler_velocity`` coordinates in
-        temperature and velocity units, a ``line`` or ``channel`` dimension, and
-        ``line_wavelength`` and any ``detector_wavelength`` in a wavelength unit.
-    label : `str`
-        Name of the dataset in error messages.
-
-    Raises
-    ------
-    ValueError
-        At the first failing requirement, naming a legacy MUSE file as such.
     """
     if "detector_response" not in response.data_vars:
         legacy = " (it has the legacy MUSE names; convert it to the layout save_response writes)"
@@ -171,7 +157,8 @@ def read_response(
     """
     Read a response file, resampled onto ``logT`` and ``doppler_velocity`` if given.
 
-    Resampling sets the values of ``detector_response`` that are not finite or are negative to zero, and logs how many when the response is in memory (``chunked=False``).
+    Resampling sets non-finite and negative values of ``detector_response`` to zero, and
+    logs how many unless ``chunked``.
 
     Parameters
     ----------
@@ -272,10 +259,6 @@ def _requested_axis(axis: u.Quantity | None, name: str) -> xr.DataArray | None:
 def _resample_axis(response: xr.Dataset, name: str, axis: xr.DataArray | None, method: str) -> xr.Dataset:
     """
     Resample onto ``axis`` along ``name``, dropping points beyond the response range.
-
-    ``"nearest"`` selects samples, any other method interpolates; either way the result
-    is clamped to finite, non-negative values, and a response in memory logs how many
-    values that changed.
     """
     if axis is None:
         return response

@@ -178,7 +178,7 @@ def test_read_response_roundtrip_selects_axes(tmp_path) -> None:
 
     r = read_response(path, logT=logT, doppler_velocity=doppler_velocity, number_of_slits=3, logT_method="nearest")
 
-    assert r.sizes["slit"] == 3  # the first number_of_slits slits
+    assert r.sizes["slit"] == 3
     np.testing.assert_allclose(r.logT.values, logT.value)
     np.testing.assert_allclose(r.doppler_velocity.values, doppler_velocity.value)
     # The data are the samples nearest to the requested axes, not the file's samples relabelled.
@@ -328,15 +328,14 @@ def test_read_response_keeps_an_end_point_rounded_to_float32(tmp_path, stored, r
 
     response = read_response(path, logT=with_ends(requested) * u.dex(u.K))
 
-    # The axis asked for, not the stored one a response left as it is would keep.
+    # The axis asked for, not the stored one.
     np.testing.assert_array_equal(response.logT.values, with_ends(requested).astype(float))
     ends = {"logT": [0, -1]}
     np.testing.assert_array_equal(response.detector_response.isel(ends), stated.detector_response.isel(ends))
 
 
 def test_read_response_clips_an_end_point_it_interpolates_to(tmp_path) -> None:
-    # A point between grid bins sends the whole request to interpolation, where an end a rounding step past the grid
-    # gave NaN, then zero.
+    # A point between bins sends the request to interpolation, which must not zero an end a rounding step past the grid.
     stated = fake_response_file_contents()
     short = stated.logT.values.copy()
     short[-1] = np.nextafter(short[-1], 0)

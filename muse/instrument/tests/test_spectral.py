@@ -87,8 +87,7 @@ def _sigma_of_an_iron_line_at_1_MK(**kwargs) -> float:
 
 
 def test_thermal_width_takes_the_element_mass_in_atomic_mass_units():
-    # Fe at 1 MK: sigma = wavelength * sqrt(k T / (55.845 u)) / c. The proton mass in place of u makes
-    # the line 0.36 % too narrow.
+    # Fe at 1 MK: sigma = wavelength * sqrt(k T / (55.845 u)) / c, 0.36 % wider than with the proton mass for u.
     thermal_velocity = np.sqrt(const.k_B * 1e6 * u.K / (55.845 * const.u)).to_value(u.m / u.s)
     np.testing.assert_allclose(_sigma_of_an_iron_line_at_1_MK(), 171.0 * thermal_velocity / const.c.value, rtol=1e-4)
 
@@ -101,8 +100,7 @@ def test_instrumental_fwhm_adds_its_sigma_in_quadrature():
 
 
 def test_nonthermal_velocity_is_the_1e_velocity():
-    # xi is the 1/e velocity of the EIS/IRIS literature: it adds (lambda xi / c)^2 / 2 to sigma^2, on top of the
-    # instrumental width.
+    # xi is the 1/e velocity of the EIS/IRIS literature: it adds (lambda xi / c)^2 / 2 to sigma^2.
     instrumental = _sigma_of_an_iron_line_at_1_MK(instrumental_fwhm=0.05 * u.AA)
     broadened = _sigma_of_an_iron_line_at_1_MK(instrumental_fwhm=0.05 * u.AA, nonthermal_velocity=20 * u.km / u.s)
     np.testing.assert_allclose(broadened**2 - instrumental**2, (171.0 * 20 / 299792.458) ** 2 / 2, rtol=1e-3)

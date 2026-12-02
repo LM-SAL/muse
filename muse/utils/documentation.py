@@ -17,8 +17,7 @@ def format_docstring[F: Callable](defaults_name: str, /, **param_to_field: str) 
 
     Notes
     -----
-    The path lets readers look up the live value. It links to the field on the defaults
-    class, since an instance has no documentation page of its own.
+    The path links to the field on the defaults class.
     """
     from muse import variables  # NOQA: PLC0415
 

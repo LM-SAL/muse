@@ -49,8 +49,7 @@ def test_match_fov_does_not_return_input_when_only_one_axis_qualifies(vdem) -> N
 
 
 def test_match_fov_does_not_return_a_single_pixel_input_as_is(vdem) -> None:
-    # Both axes are size 1, so no spacing can be measured: match_fov falls through to
-    # the tail and returns a new dataset with the call in its history.
+    # No spacing can be measured on a single pixel, so it is not returned as it is.
     single_pixel = vdem.isel(x=[0], y=[0])
     out = match_fov(single_pixel, extent="crop")
     assert out is not single_pixel
@@ -68,7 +67,7 @@ def test_match_fov_resamples_offgrid_to_muse_grid(vdem_offgrid) -> None:
     assert float(out.x[0]) == float(out.y[0]) == 0.0
     assert float(out.x[1] - out.x[0]) == pytest.approx(DEFAULTS_MUSE.pixel_width_SG.value)
     assert float(out.y[1] - out.y[0]) == pytest.approx(DEFAULTS_MUSE.pixel_height_SG.value)
-    # The resampling moves the resampled axis last; the caller's order keeps 2D plots in their orientation.
+    # In the caller's order, so 2D plots keep their orientation.
     assert out.vdem.dims == vdem_offgrid.vdem.dims
     assert out.vdem.attrs == vdem_offgrid.vdem.attrs
     # The first and last rows land on the input's first and last samples, so the field is not flipped.
@@ -78,8 +77,7 @@ def test_match_fov_resamples_offgrid_to_muse_grid(vdem_offgrid) -> None:
 
 
 def test_match_fov_keeps_dask_inputs_lazy(vdem_offgrid) -> None:
-    # Large VDEMs arrive dask-backed (open_zarr); match_fov must extend the graph,
-    # not silently compute, and match the eager result.
+    # Large VDEMs arrive dask-backed (open_zarr).
     lazy_fov = match_fov(vdem_offgrid.chunk({"logT": 4, "x": 32}))
     assert isinstance(lazy_fov.vdem.data, da.Array)
     np.testing.assert_allclose(lazy_fov.vdem.compute().values, match_fov(vdem_offgrid).vdem.values, rtol=1e-12)
@@ -244,7 +242,6 @@ def test_reshape_slit_step_to_x_refuses_a_step_size_without_its_unit(raster) -> 
 def test_reshape_slit_step_to_x_defaults_step_size_when_missing(raster) -> None:
     del raster.attrs["step_size"]
     out = reshape_slit_step_to_x(raster)
-    # Falls back to the MUSE pixel size for the x spacing.
     np.testing.assert_allclose(out.x[1] - out.x[0], DEFAULTS_MUSE.pixel_width_SG.value)
 
 

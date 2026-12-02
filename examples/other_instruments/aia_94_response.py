@@ -44,14 +44,13 @@ ax.set(yscale="log", title="AIA 94 Å effective area")
 # regions or Fe VIII-Fe X in cooler plasma for example), so the line list of the
 # :ref:`CHIANTI preparation example
 # <sphx_glr_generated_gallery_other_instruments_00_prepare_chianti_line_lists.py>`
-# keeps only the iron lines. Primarily, done to reduce the size of the line list.
+# holds only the iron lines, which keeps it small.
 
 line_list = open_example_dataset("aia_chianti_line_list_94_Fe_sun_coronal_2021_chianti.zarr.zip")
 print(line_list)
 
 ##############################################################################
-# If you want the lines of every sufficiently abundant element, you can do the
-# following:
+# For the lines of every sufficiently abundant element instead:
 #
 # .. code-block:: python
 #
@@ -65,12 +64,9 @@ print(line_list)
 #         wavelength_range=[84, 106] * u.AA,
 #         minimum_abundance=1e-6,
 #     )
-#
-# Please note, this code block is not ran.
 
 ##############################################################################
-# Below we define a helper function to create the full response of the AIA 94
-# Å channel to a given set of lines.
+# A helper makes the AIA 94 Å response to a set of lines.
 
 wavelengths = np.arange(84.0, 106.01, 0.02) * u.AA
 
@@ -106,11 +102,11 @@ temperature_response = sum(response for _, response in by_ion.values())
 units = temperature_response.attrs["units"] = by_ion[str(ions[0])][1].attrs["units"]
 
 ##############################################################################
-# The outputted response shows two peaks. The hot peak, near logT 6.9, is
-# almost all Fe XVIII 93.932 Å, whereas the cool peak, near logT 6.0, is
-# the Fe VIII-Fe XII lines, here are the cool plasma response, not contaminants.
+# The response has two peaks: the hot one, near logT 6.9, is almost all
+# Fe XVIII 93.932 Å, and the cool one, near logT 6.0, is the Fe VIII-Fe XII
+# lines, the channel's response to cool plasma rather than contaminants.
 
-# We want to name the ions above 2% of the peak, in order of peak temperature.
+# Name the ions above 2% of the peak, in order of peak temperature.
 named = [ion for ion, (_, response) in by_ion.items() if response.max() > temperature_response.max() / 50]
 named.sort(key=lambda ion: float(by_ion[ion][1].idxmax(dim="logT")))
 fig, ax = plt.subplots()

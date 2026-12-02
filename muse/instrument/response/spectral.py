@@ -113,7 +113,7 @@ def create_spectral_response(
         become ``wavelength_grid``.
     bin_method : {"center", "average"}, optional
         ``"center"`` samples each Gaussian at the bin center, which miscounts a line
-        narrower than a bin (too high on a bin center, too low between two).
+        narrower than a bin.
         ``"average"``, the default, averages it over each bin, which conserves a line's
         area on any grid that covers it. An ``effective_area`` curve is applied at each
         line's Doppler-shifted center with ``"average"``, at each bin center with
@@ -209,7 +209,7 @@ def _build_spectral_response(
     speed_of_light_kms = const.c.to_value(u.km / u.s)
     speed_of_light_ms = const.c.to_value(u.m / u.s)
     boltzmann = const.k_B.to_value(u.J / u.K)
-    # periodictable masses are in atomic mass units, not proton masses.
+    # periodictable masses are in atomic mass units.
     atomic_mass_unit = const.u.to_value(u.kg)
 
     if doppler_velocity is not None:
@@ -542,7 +542,7 @@ def _summed_gaussians(
     and a template with the dimensions and coordinates of one line between them.
     ``area_at_center``, the effective area at the line center, scales each line.
     """
-    # One broadcast for all lines, then NumPy per line: xarray per line cost ~5 ms.
+    # Broadcast once, then NumPy per line, as xarray costs ~5 ms a line.
     arrays = xr.broadcast(line_widths, gofnt_scaled, *([] if area_at_center is None else [area_at_center]))
     dims = [dim for dim in arrays[0].dims if dim != "transition"]
     # Centers keep length-one axes, not a block of the whole template each.
@@ -631,14 +631,12 @@ def create_continuum_response(
     Fold a rest-frame continuum through an effective area onto wavelength bins.
 
     For each Doppler velocity the continuum is shifted to ``lambda (1 + v / c)`` and divided
-    by ``1 + v / c``, which keeps its integral; the product with the area at the observed
-    wavelength is averaged over each bin, so a bin keeps the structure of the area inside it.
-    The continuum is linear between its samples and constant beyond them, which fills the gap
-    a shift opens at one end.
+    by ``1 + v / c``, which keeps its integral; its product with the area at the observed
+    wavelength is averaged over each bin. The continuum is linear between its samples and
+    constant beyond them.
 
-    The result has the dimensions and coordinates of a `create_spectral_response` result with
-    ``bin_method="average"``, not always in the same order; `xarray.concat` joins the two
-    along ``line``.
+    `xarray.concat` joins the result along ``line`` to a `create_spectral_response` result
+    with ``bin_method="average"``, whose dimensions may be in another order.
 
     Parameters
     ----------

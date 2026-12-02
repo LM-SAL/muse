@@ -259,7 +259,6 @@ def test_a_saved_spectral_response_maps_to_an_imager_as_the_one_in_memory(tmp_pa
 
     back = read_spectral_response(tmp_path / "cube.nc")
 
-    # the cube and its bin bounds read back as they were saved
     xr.testing.assert_allclose(back.spectral_response, response.spectral_response)
     np.testing.assert_array_equal(back.wavelength_bounds.values, response.wavelength_bounds.values)
     xr.testing.assert_allclose(

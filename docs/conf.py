@@ -32,7 +32,7 @@ if on_rtd:
         *(f"{name} {path.read_text().strip()}" for name, path in limits.items() if path.exists()),
         flush=True,
     )
-# Fail stalled downloads (sunpy's data manager has no timeout); parallel gallery workers get only parfive's.
+# Fail stalled downloads (sunpy's data manager has no total timeout); parallel gallery workers get only parfive's.
 socket.setdefaulttimeout(30)
 os.environ.setdefault("PARFIVE_TOTAL_TIMEOUT", "60")
 

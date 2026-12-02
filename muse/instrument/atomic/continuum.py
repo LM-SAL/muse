@@ -183,7 +183,6 @@ def create_fiasco_continuum(
     Compute the free-free, free-bound and two-photon continuum with fiasco.
 
     Built on ``fiasco.IonCollection``, with the output of `create_chianti_continuum`.
-    fiasco's continuum is not per steradian, so every component is divided by 4 pi.
     fiasco :cite:p:`fiasco` reads the CHIANTI atomic database
     :cite:p:`dere_1997,dufresne_2024`.
 
@@ -336,25 +335,24 @@ def _continuum_dataset(
     free_free, free_bound, two_photon, *, temperature, temperature_broadcast, plasma_coords, wavelength_grid, attrs
 ) -> xr.Dataset:
     plasma_dim = next(dim for dim in temperature_broadcast.dims if dim != "logT")
-    normalization = _NORMALIZATION
     coords = {"logT": ("logT", np.log10(temperature.data), {"units": str(u.dex(u.K))}), **plasma_coords}
     density_independent = [
-        xr.DataArray(values / normalization, dims=("logT", "wavelength_bin")).expand_dims(
+        xr.DataArray(values / _NORMALIZATION, dims=("logT", "wavelength_bin")).expand_dims(
             {plasma_dim: plasma_coords[plasma_dim]}
         )
         for values in (free_free, free_bound)
     ]
     components = [
         *density_independent,
-        xr.DataArray(two_photon / normalization, dims=(plasma_dim, "logT", "wavelength_bin")),
+        xr.DataArray(two_photon / _NORMALIZATION, dims=(plasma_dim, "logT", "wavelength_bin")),
     ]
     spectral_response = xr.concat(
         [component.transpose(*temperature_broadcast.dims, "wavelength_bin") for component in components],
         dim=xr.DataArray(list(_COMPONENTS), dims="line"),
     ).assign_coords(coords)
-    spectral_response.attrs["units"] = str(normalization * u.erg * u.cm**3 / u.s / u.sr / u.AA)
+    spectral_response.attrs["units"] = str(_NORMALIZATION * u.erg * u.cm**3 / u.s / u.sr / u.AA)
     spectral_response[plasma_dim].attrs["units"] = _plasma_axis_units(plasma_dim)
-    continuum = xr.Dataset({"spectral_response": spectral_response}, attrs={"normalization": normalization, **attrs})
+    continuum = xr.Dataset({"spectral_response": spectral_response}, attrs={"normalization": _NORMALIZATION, **attrs})
     return continuum.assign_coords(
         **_wavelength_bin_coords(wavelength_grid, _centers_to_edges(wavelength_grid)),
         line_wavelength=("line", np.full(len(_COMPONENTS), np.nan), {"units": str(u.AA)}),

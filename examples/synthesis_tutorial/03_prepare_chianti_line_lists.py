@@ -9,7 +9,7 @@ with ChiantiPy :cite:p:`barnes_2017`.
 .. warning::
 
     Requires the optional CHIANTI dependencies, ``pip install "muse[chianti]"``,
-    and a local CHIANTI database in setup in the environment variable ``XUVTOP``.
+    and a local CHIANTI database in ``XUVTOP``.
 """
 
 import os
@@ -23,8 +23,6 @@ from muse.instrument import create_chianti_line_list
 from muse.variables import DEFAULTS_MUSE
 
 ##############################################################################
-# First we will do some setup for the CHIANTI line list generation.
-#
 # We will create one line list for each MUSE band.
 
 if not os.environ.get("XUVTOP"):

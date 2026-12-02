@@ -29,8 +29,7 @@ from muse.variables import DEFAULTS_MUSE
 vdem = open_example_dataset("muse_example_vdem.zarr.zip", chunked=True)
 
 ##############################################################################
-# The same for the line list for the 195 Å channel of the MUSE CI,
-# using the one created for EIS.
+# Then we load the line list of the 195 Å channel, the one made for EIS.
 
 line_list = open_example_dataset("eis_chianti_line_list_195_FeXII_sun_coronal_2021_chianti.zarr.zip")
 

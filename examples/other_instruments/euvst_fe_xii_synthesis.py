@@ -5,7 +5,7 @@ Synthesize an EUVST Fe XII spectrum
 
 Here we will synthesize an EUVST Fe XII 195 Å raster from the VDEM of the
 :ref:`MUSE synthesis tutorial
-<sphx_glr_generated_gallery_synthesis_tutorial_05_synthesize_muse_observation.py>`.
+<sphx_glr_generated_gallery_synthesis_tutorial_01_create_vdem.py>`.
 
 .. warning::
 
@@ -25,7 +25,7 @@ from muse.instrument import create_spectral_response
 from muse.synthesis import calculate_moments, vdem_synthesis, wavelength_to_doppler
 
 ##############################################################################
-# First item is to load the VDEM (either from the MUSE synthesis tutorial or your own).
+# First we will load the example VDEM, or your own.
 
 vdem = open_example_dataset("muse_example_vdem.zarr.zip", chunked=True)
 
@@ -35,7 +35,6 @@ print(vdem)
 # :func:`muse.synthesis.vdem_synthesis` does not interpolate or align grids,
 # so we recreate the response on the ``logT`` and ``doppler_velocity``
 # grids of the VDEM.
-#
 
 line_list = open_example_dataset("eis_chianti_line_list_195_FeXII_sun_coronal_2021_chianti.zarr.zip").sel(
     logT=vdem.logT, method="nearest", tolerance=0.05
