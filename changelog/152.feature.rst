@@ -1,1 +1,1 @@
-Added ``transform_flux_units``, which converts the flux of a spectrum between photons, electrons and DN, line by line, with the gain and pair energy from its arguments, else the ``gain`` and ``pair_energy`` coordinates of the data, else ``DEFAULTS_MUSE``.
+Added ``transform_flux_units``, which converts the flux of a spectrum between photons, electrons and DN, at the wavelength of each line or, with ``wavelength="detector_wavelength"``, of each detector pixel.

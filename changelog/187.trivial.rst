@@ -1,1 +1,0 @@
-The Torch backend of `muse.synthesis.vdem_synthesis` makes its chunks in a generator, which can also leave each chunk on its device.
