@@ -1,1 +1,1 @@
-`muse.instrument.save_response` no longer leaves a partial file when a save fails or is killed: muse 0.3 left one that blocked the next save and that `muse.instrument.read_response` read back without a warning, with NaN for the chunks never written.
+An interrupted `muse.instrument.save_response` no longer leaves a partial response at the destination.
