@@ -507,6 +507,18 @@ def test_a_resumed_call_keeps_only_products_made_with_its_settings(inputs, tmp_p
         _sg(inputs, tmp_path / "run", pressure=pressures, **options)
 
 
+@pytest.mark.usefixtures("line_list_calls")
+def test_a_resumed_call_keeps_only_products_of_a_line_list_over_its_range(inputs, tmp_path):
+    options = {"line_list_file": None, "include_continuum": False, "skip_existing": True}
+    first = _ci(inputs, tmp_path, **options)
+    assert _ci(inputs, tmp_path, **options) == first
+    # The default range spans the call's files, and a cube may take lines off its curve.
+    wider = [inputs["area"], _area_file(tmp_path / "other", channel=195, wavelength=(185.0, 205.0))]
+
+    with pytest.raises(ValueError, match="made with other settings than this call's"):
+        _ci(inputs, tmp_path, effective_area_files=wider, **options)
+
+
 def test_products_of_an_earlier_muse_stop_the_call(inputs, tmp_path):
     (tmp_path / f"respfunc_171_FeIX171.073_waveband_{ABUNDANCE}_testea_pressure_3e+15_TEST_2026-01-01.zarr.zip").touch()
 
