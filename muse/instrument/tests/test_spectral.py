@@ -11,7 +11,6 @@ import astropy.units as u
 from astropy.stats import gaussian_sigma_to_fwhm
 
 from muse.instrument import create_effective_area
-from muse.instrument.response.spectral import _build_spectral_response as _build_spectral_response_impl
 from muse.instrument.response.spectral import create_log_wavelength_edges, create_spectral_response
 from muse.tests.helpers import fake_effective_area, fake_line_list
 
@@ -30,7 +29,7 @@ def _build_spectral_response(line_list, wavelength_grid=DEFAULT_WAVELENGTH_GRID,
     """
     names = line_list.full_name.values if isinstance(line_list, xr.Dataset) else ()
     kwargs.setdefault("main_lines", [str(name) for name in names])
-    return _build_spectral_response_impl(line_list, wavelength_grid, **kwargs)
+    return create_spectral_response(line_list, wavelength_grid, **kwargs)
 
 
 def test_public_contract_records_history_and_excludes_unselected_lines():
@@ -175,11 +174,9 @@ def test_an_effective_area_dataset_counts_as_its_curve():
     dataset = create_effective_area(curve.values * u.cm**2, curve.wavelength.values * u.AA, channel=171 * u.AA)
 
     from_dataset = _build_spectral_response(line_list, effective_area=dataset, bin_method="center")
-
-    # identical, coordinates included: the Dataset's scalar channel does not come along
-    xr.testing.assert_identical(
-        from_dataset, _build_spectral_response(line_list, effective_area=curve, bin_method="center")
-    )
+    from_curve = _build_spectral_response(line_list, effective_area=curve, bin_method="center")
+    # The area dataset contributes its history. Its scalar channel stays off the response.
+    xr.testing.assert_identical(from_dataset.drop_attrs(deep=False), from_curve.drop_attrs(deep=False))
 
 
 @pytest.mark.parametrize(
@@ -225,7 +222,7 @@ def test_effective_area_is_validated(effective_area, match):
 )
 def test_line_list_is_validated(line_list, match):
     with pytest.raises(ValueError, match=match):
-        _build_spectral_response_impl(line_list, DEFAULT_WAVELENGTH_GRID, main_lines=[])
+        create_spectral_response(line_list, DEFAULT_WAVELENGTH_GRID, main_lines=[])
 
 
 @pytest.mark.parametrize(

@@ -227,13 +227,14 @@ def test_map_response_to_ci_detector_needs_two_wavelengths_to_integrate():
         map_response_to_ci_detector(_ci_spectral_response(), channel=-171 * u.AA)
 
 
-def test_ci_mapping_sums_the_bins_when_the_response_carries_bounds():
+@pytest.mark.parametrize("edges", [[100, 300] * u.AA, create_log_wavelength_edges([100, 300] * u.AA, 0.01)])
+def test_ci_mapping_sums_the_bins_when_the_response_carries_bounds(edges):
     line_list = fake_line_list(1)
     response = create_spectral_response(
         line_list,
         main_lines=[line_list.full_name[0].item()],
         doppler_velocity=np.array([-200.0, 0.0, 200.0]) * u.km / u.s,
-        wavelength_edges=create_log_wavelength_edges([100, 300] * u.AA, 0.01),
+        wavelength_edges=edges,
         bin_method="average",
     )
     mapped = map_response_to_ci_detector(response, channel=171 * u.AA)

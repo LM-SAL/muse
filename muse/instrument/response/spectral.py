@@ -60,6 +60,13 @@ def create_log_wavelength_edges(wavelength_range: u.Quantity, fractional_width: 
     return lower * (1 + fractional_width) ** np.arange(number_of_bins + 1) * u.AA
 
 
+@u.quantity_input(
+    wavelength_grid=u.AA,
+    instrumental_fwhm=u.AA,
+    doppler_velocity=u.km / u.s,
+    nonthermal_velocity=u.km / u.s,
+    wavelength_edges=u.AA,
+)
 def create_spectral_response(
     line_list: xr.Dataset,
     wavelength_grid: u.Quantity | None = None,
@@ -128,51 +135,8 @@ def create_spectral_response(
         line summed over transitions at different wavelengths.
     """
     call_inputs = dict(locals())
+    sources = (line_list,) if effective_area is None else (line_list, effective_area)
     main_lines = () if main_lines is None else main_lines
-    response = _build_spectral_response(
-        line_list,
-        wavelength_grid,
-        instrumental_fwhm=instrumental_fwhm,
-        doppler_velocity=doppler_velocity,
-        nonthermal_velocity=nonthermal_velocity,
-        effective_area=effective_area,
-        main_lines=main_lines,
-        include_contaminants=include_contaminants,
-        wavelength_edges=wavelength_edges,
-        bin_method=bin_method,
-    )
-    update_attrs(response, line_list, **response.attrs)
-    # The area keeps its own lineage, such as the calibration an AIA area was made with.
-    area = call_inputs["effective_area"]
-    add_history(
-        response, call_inputs, create_spectral_response, sources=(line_list,) if area is None else (line_list, area)
-    )
-    return response
-
-
-@u.quantity_input(
-    wavelength_grid=u.AA,
-    instrumental_fwhm=u.AA,
-    doppler_velocity=u.km / u.s,
-    nonthermal_velocity=u.km / u.s,
-    wavelength_edges=u.AA,
-)
-def _build_spectral_response(
-    line_list: xr.Dataset,
-    wavelength_grid: u.Quantity | None = None,
-    *,
-    instrumental_fwhm: u.Quantity = 0 * u.AA,
-    doppler_velocity: u.Quantity | None = None,
-    nonthermal_velocity: u.Quantity | None = None,
-    effective_area: xr.DataArray | None = None,
-    main_lines: Sequence[str],
-    include_contaminants: bool = False,
-    wavelength_edges: u.Quantity | None = None,
-    bin_method: str = "average",
-) -> xr.Dataset:
-    """
-    Build the wavelength-space response, optionally including contaminants.
-    """
     if bin_method not in _BIN_METHODS:
         msg = f"bin_method must be one of {_BIN_METHODS}, got {bin_method!r}"
         raise ValueError(msg)
@@ -290,7 +254,8 @@ def _build_spectral_response(
 
     ds = ds.assign_coords(_wavelength_bin_coords(wavelength_grid, edges))
 
-    ds.attrs["normalization"] = _NORMALIZATION
+    update_attrs(ds, line_list, normalization=_NORMALIZATION)
+    add_history(ds, call_inputs, create_spectral_response, sources=sources)
     return ds
 
 
@@ -545,7 +510,6 @@ def _summed_gaussians(
                 edges[start : stop + 1] - line_center,
                 line_width,
                 np.diff(edges[start : stop + 1]),
-                line_scaled.ndim - 1,
             )
         else:
             block = numexpr.evaluate(
@@ -567,24 +531,20 @@ def _summed_gaussians(
 
 
 def _bin_averaged_gaussian(
-    scaled: np.ndarray, shift_at_edges: np.ndarray, width: np.ndarray, bin_widths: np.ndarray, wavelength_axis: int
+    scaled: np.ndarray, shift_at_edges: np.ndarray, width: np.ndarray, bin_widths: np.ndarray
 ) -> np.ndarray:
     """
     Each bin's average of the Gaussian: erf differences at the bin edges over the bin
     width.
     """
     erf_at_edges = erf(shift_at_edges / (width * np.sqrt(2)))
-    lower_index = [slice(None)] * erf_at_edges.ndim
-    upper_index = [slice(None)] * erf_at_edges.ndim
-    lower_index[wavelength_axis], upper_index[wavelength_axis] = slice(None, -1), slice(1, None)
-    shape = [-1 if axis == wavelength_axis else 1 for axis in range(erf_at_edges.ndim)]
     return numexpr.evaluate(
         "scaled * 0.5 * (upper - lower) / bin_width",
         local_dict={
             "scaled": scaled,
-            "upper": erf_at_edges[tuple(upper_index)],
-            "lower": erf_at_edges[tuple(lower_index)],
-            "bin_width": bin_widths.reshape(shape),
+            "upper": erf_at_edges[..., 1:],
+            "lower": erf_at_edges[..., :-1],
+            "bin_width": bin_widths,
         },
     )
 
@@ -653,17 +613,16 @@ def create_continuum_response(
         )
         raise ValueError(msg)
     area = _effective_area_in_cm2(effective_area)
-    # Samples for every velocity: the outer edges and a curve's ends and just beyond, where it drops to zero.
     fixed = [edges[[0, -1]]]
     if area.ndim:
         ends = area.wavelength.values[[0, -1]]
-        fixed += [ends, np.nextafter(ends, [-np.inf, np.inf])]
+        # Sample every bend in the area curve and its drop to zero just outside either end.
+        fixed.extend([area.wavelength.values, np.nextafter(ends, [-np.inf, np.inf])])
     rest_continuum = continuum.spectral_response.assign_coords(wavelength_bin=continuum_grid)
     velocities = [0.0] if doppler_velocity is None else np.atleast_1d(doppler_velocity.to_value(u.km / u.s))
     pieces = []
     for velocity in velocities:
         stretch = 1 + float(velocity) / const.c.to_value(u.km / u.s)
-        # Observed samples keep the shifted continuum's shape, rest ones an area on the continuum grid.
         positions = np.unique(np.concatenate([*fixed, continuum_grid, continuum_grid * stretch]))
         positions = positions[(positions >= edges[0]) & (positions <= edges[-1])]
         area_there = area
