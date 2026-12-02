@@ -57,6 +57,8 @@ jobs:
     name: CHIANTI and synthesis tutorial integration
     if: github.ref_type != 'tag'
     runs-on: ubuntu-latest
+    # A stalled download in a parallel gallery worker has no timeout of its own; the job takes 12-13 min.
+    timeout-minutes: 45
     env:
       XUVTOP: ${{ github.workspace }}/.chianti/CHIANTI_11.0.2_database
     steps:

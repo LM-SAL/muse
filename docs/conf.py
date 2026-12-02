@@ -5,7 +5,9 @@
 # http://www.sphinx-doc.org/en/master/config
 
 import datetime as dt
+import faulthandler
 import os
+import socket
 from pathlib import Path
 
 from packaging.version import Version
@@ -22,6 +24,17 @@ if on_rtd:
     os.environ["LANG"] = "C"
     os.environ["LC_ALL"] = "C"
     os.environ["PARFIVE_HIDE_PROGRESS"] = "True"
+    # Dump every thread's stack before Read the Docs' 900 s kill, which keeps no output.
+    faulthandler.dump_traceback_later(760, exit=True)
+    limits = {name: Path(f"/sys/fs/cgroup/{name}") for name in ("cpu.max", "memory.max")}
+    print(  # noqa: T201 - the builder's size, shown nowhere else
+        f"Builder: {os.cpu_count()} CPUs, {len(os.sched_getaffinity(0))} usable,",
+        *(f"{name} {path.read_text().strip()}" for name, path in limits.items() if path.exists()),
+        flush=True,
+    )
+# Fail stalled downloads (sunpy's data manager has no timeout); parallel gallery workers get only parfive's.
+socket.setdefaulttimeout(30)
+os.environ.setdefault("PARFIVE_TOTAL_TIMEOUT", "60")
 
 # -- Project information -----------------------------------------------------
 
@@ -104,6 +117,7 @@ with Path("nitpick-exceptions").open() as nitpick_exceptions:
 
 # -- Options for intersphinx extension ---------------------------------------
 
+intersphinx_timeout = 30  # seconds per reply; the default waits forever
 intersphinx_mapping = {
     "python": (
         "https://docs.python.org/3/",
@@ -193,8 +207,7 @@ autoclass_content = "both"
 
 gallery_mode = os.environ.get("MUSE_GALLERY_MODE", "unskipped")
 gallery_parallel = int(os.environ.get("MUSE_GALLERY_PARALLEL", "1"))
-# Examples the default gallery renders without running, listed by file name so that skipping one keeps its page's
-# address. They need a local CHIANTI database or a large download; MUSE_GALLERY_MODE=all runs them.
+# Shown unrun by default (they need CHIANTI or a large download), listed by name so their URLs stay.
 UNRUN = ("00_prepare_chianti_line_lists", "01_create_vdem", "03_prepare_chianti_line_lists")
 sphinx_gallery_conf = {
     "backreferences_dir": str(Path("generated") / "modules"),

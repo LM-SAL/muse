@@ -123,3 +123,5 @@ for ax in axes.flat[len(main_lines) :]:
     ax.set_visible(False)
 
 plt.show()
+
+vdem.close()

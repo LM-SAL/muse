@@ -82,6 +82,8 @@ print(f"Saved {output}")
 # Finally, we will plot the Fe IX 171.073 intensity over the full FOV,
 # summing over the detector pixels and reshaping to the x dimension.
 
+# Plot from the saved file; the lazy spectrum would synthesize again.
+spectrum = open_example_dataset("muse_synthetic_spectra.zarr.zip", chunked=True)
 intensity = reshape_slit_step_to_x(spectrum.sum(dim="detector_x_pixel"))
 fig, ax = plt.subplots(figsize=(10, 4))
 intensity.flux.sel(line="Fe IX 171.073").isel(pressure=0).plot(
@@ -93,3 +95,6 @@ intensity.flux.sel(line="Fe IX 171.073").isel(pressure=0).plot(
 )
 ax.set_title("Synthesized Fe IX 171.073 intensity over the full FOV")
 plt.show()
+
+vdem.close()
+spectrum.close()

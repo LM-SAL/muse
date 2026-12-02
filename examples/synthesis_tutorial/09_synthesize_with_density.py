@@ -153,4 +153,7 @@ ax.set(xlabel="x [Mm]", ylabel="y [Mm]", title="Fe IX 171.073 flux ratio", aspec
 
 plt.show()
 
+vdem.close()
+density.close()
+
 # sphinx_gallery_thumbnail_number = -1
