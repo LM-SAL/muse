@@ -52,6 +52,7 @@ def test_gallery_zip_round_trip(tmp_path, monkeypatch):
 
 def test_a_release_that_names_no_data_release_imports_but_downloads_nothing(monkeypatch):
     monkeypatch.setattr(muse.data, "__version__", "0.4.0")
+    monkeypatch.setattr(muse.data, "_DATA_RELEASE", None)
 
     with pytest.raises(ValueError, match="names no muse-data release"):
         fetch_example_data("flare_nature_astro")
