@@ -64,8 +64,8 @@ ax.set_title("MUSE CI 195 Å main-line temperature response")
 ##############################################################################
 # Finally, we can synthesize a CI image with the response and the VDEM.
 
-response, vdem = align_response_and_vdem(response, vdem)
-spectrum = vdem_synthesis(vdem, response)
+response, aligned_vdem = align_response_and_vdem(response, vdem)
+spectrum = vdem_synthesis(aligned_vdem, response)
 image = spectrum.flux.isel(pressure=0).sum(dim="line", keep_attrs=True).compute()
 print(spectrum)
 
