@@ -182,8 +182,9 @@ def vdem_synthesis(
         default `None`, the CPU.
     backend : `str`, optional
         ``"numpy"`` (default) or ``"torch"``, never chosen implicitly. Torch computes in
-        float32, in chunks sized to half the free device and host memory; NumPy keeps the
-        input dtype.
+        float32, in chunks sized from a fixed device budget of 4 GiB, so its sums do not
+        depend on the free memory, unless that cannot hold such a chunk: then the chunks
+        are smaller, with a warning. NumPy keeps the input dtype.
 
     Returns
     -------

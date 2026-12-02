@@ -132,27 +132,19 @@ def test_vdem_synthesis_torch_backend_matches_numpy(response, raster) -> None:
     np.testing.assert_allclose(accel_flux.values, numpy_flux.values, rtol=1e-4)
 
 
-def _torch_budget(raster, response, flux, rows: int) -> int:
-    """
-    A budget whose half, minus the response, holds ``rows`` rows of the product along y.
-    """
-    per_row = 8 * (raster.vdem.size + flux.size) // raster.sizes["y"]
-    return 2 * (rows * per_row + 8 * response.detector_response.size)
-
-
 def test_vdem_synthesis_torch_in_chunks_matches_one_product(response, raster, monkeypatch) -> None:
     """
     An inverted VDEM has slit before y; slit is shared with the response, so the product is
-    cut along y: in chunks of three rows, and a row at a time on the CPU below a budget of
-    one row, as the host pages rather than failing.
+    cut along y: in chunks of three rows, and a row at a time below a budget of one row.
     """
     pytest.importorskip("torch")
     # slit stays in the output, so it is a candidate chunk axis that the response shares
     sum_over = ("logT", "doppler_velocity")
     expected = vdem_synthesis(raster, response, sum_over=sum_over, backend="torch").flux
     slit_first = raster.transpose("logT", "doppler_velocity", "slit", "y", "step")
-    for budget in (_torch_budget(slit_first, response, expected, 3), 1):
-        monkeypatch.setattr(_backends, "_available_memory_bytes", lambda _device, budget=budget: budget)
+    per_row = 8 * (slit_first.vdem.size + expected.size) // slit_first.sizes["y"]
+    for budget in (3 * per_row, 1):
+        monkeypatch.setattr(_backends, "_CHUNK_BYTES", budget)
         result = vdem_synthesis(slit_first, response, sum_over=sum_over, backend="torch").flux
         np.testing.assert_allclose(
             result.transpose(*expected.dims).values, expected.values, rtol=1e-5, atol=1e-6 * float(abs(expected).max())
@@ -178,23 +170,88 @@ def test_torch_einsum_chunks_are_the_product_of_torch_einsum_left_on_the_device(
         np.testing.assert_allclose(chunk.numpy(), expected[index], rtol=1e-6)
 
 
+@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.cuda)])
+def test_torch_einsum_chunks_do_not_follow_the_free_memory(device, monkeypatch, caplog) -> None:
+    """
+    The chunk size changes float32 sums, so the same inputs are cut by the budget alike
+    whatever memory is free, as long as it holds a chunk.
+    """
+    torch = pytest.importorskip("torch")
+    if device == "cuda" and not torch.cuda.is_available():
+        pytest.skip("CUDA is not available")
+    rng = np.random.default_rng(0)
+    vdem, detector_response = rng.random((3, 4, 5)), rng.random((2, 3, 4, 6))
+    subscripts = ([0, 1, 2], [3, 0, 1, 4], [2, 3, 4])
+    monkeypatch.setattr(_backends, "_CHUNK_BYTES", 3 * 192)  # three of the five rows of 192 bytes
+    cuts = []
+    # Half of 4096 bytes, less the response of 1152, holds four rows; sized by it, they would be cut there.
+    for free in (4096, 10**12):
+        monkeypatch.setattr(_backends, "_available_memory_bytes", lambda _device, free=free: free)
+        _, chunks = _backends.torch_einsum_chunks(vdem, detector_response, *subscripts, device, host=True)
+        cuts.append([index[0] for index, _ in chunks])
+    assert cuts[0] == cuts[1] == [slice(0, 3), slice(3, 5)]
+    assert "may differ" not in caplog.text
+
+
+def test_torch_einsum_chunks_on_the_cpu_keep_within_half_the_free_host_memory(monkeypatch, caplog) -> None:
+    """
+    Silently, as the CPU sums do not change with the chunk size, and a row at a time
+    with no memory free, as the host pages rather than failing.
+    """
+    pytest.importorskip("torch")
+    rng = np.random.default_rng(0)
+    vdem, detector_response = rng.random((3, 4, 5)), rng.random((2, 3, 4, 6))
+    cuts = []
+    # Five rows of 192 bytes and a response of 1152 bytes: two rows, and none.
+    for free in (2 * (2 * 192 + 1152), 1):
+        monkeypatch.setattr(_backends, "_available_memory_bytes", lambda _device, free=free: free)
+        _, chunks = _backends.torch_einsum_chunks(vdem, detector_response, [0, 1, 2], [3, 0, 1, 4], [2, 3, 4])
+        cuts.append([index[0].start for index, _ in chunks])
+    assert cuts == [[0, 2, 4], [0, 1, 2, 3, 4]]
+    assert "may differ" not in caplog.text
+
+
 def test_torch_einsum_gives_an_empty_product_for_a_vdem_without_rows() -> None:
     pytest.importorskip("torch")
     product = _backends.torch_einsum(np.empty((3, 4, 0)), np.ones((2, 3, 4, 6)), [0, 1, 2], [3, 0, 1, 4], [2, 3, 4])
     assert product.shape == (0, 2, 6)
 
 
-def test_vdem_synthesis_torch_refuses_a_budget_below_one_row_on_an_accelerator(response, raster, monkeypatch) -> None:
+# MPS keeps half of its free memory spare.
+@pytest.mark.parametrize(("device", "margin"), [("cuda", 1), ("mps", 2)])
+def test_torch_einsum_chunks_on_a_full_accelerator_fall_back_to_smaller_chunks_with_a_warning(
+    device, margin, monkeypatch, caplog
+) -> None:
     """
-    The accelerator branch needs no accelerator: the budget is refused before any tensor
-    is placed, so this runs where the MPS tests skip.
+    Down to one row, with one warning a call as the float32 sums may change, and refused
+    below it.
+
+    The accelerator branch needs no accelerator: the tensors stay on the CPU, so this runs
+    where the CUDA and MPS tests skip.
     """
     torch = pytest.importorskip("torch")
-    monkeypatch.setattr(_backends, "_resolve_device", lambda _device: torch.device("mps"))
+    monkeypatch.setattr(_backends, "_resolve_device", torch.device)
     monkeypatch.setattr(_backends, "_empty_device_cache", lambda _device: None)
-    monkeypatch.setattr(_backends, "_available_memory_bytes", lambda _device: 1)
-    with pytest.raises(MemoryError, match="does not fit"):
-        vdem_synthesis(raster, response, device="mps", backend="torch")
+    monkeypatch.setattr(torch.Tensor, "to", lambda tensor, _device: tensor)
+    rng = np.random.default_rng(0)
+    vdem, detector_response = rng.random((3, 4, 5)), rng.random((2, 3, 4, 6))
+    subscripts = ([0, 1, 2], [3, 0, 1, 4], [2, 3, 4])
+    expected = np.einsum(vdem, subscripts[0], detector_response, subscripts[1], subscripts[2])
+    # Five rows of 192 bytes and a response of 1152 bytes: room for two rows, then one, then none.
+    for rows, starts in ((2, [0, 2, 4]), (1, [0, 1, 2, 3, 4])):
+        free = margin * (rows * 192 + 1152)
+        monkeypatch.setattr(_backends, "_available_memory_bytes", lambda _device, free=free: free)
+        caplog.clear()
+        _, chunks = _backends.torch_einsum_chunks(vdem, detector_response, *subscripts, device, host=True)
+        chunks = list(chunks)
+        assert [index[0].start for index, _ in chunks] == starts
+        np.testing.assert_allclose(np.concatenate([chunk for _, chunk in chunks]), expected, rtol=1e-6)
+        assert [record.levelname for record in caplog.records if "may differ" in record.getMessage()] == ["WARNING"]
+        assert f"for chunks of 5 rows and the response, but {free / 1e9:.2f} GB is free" in caplog.text
+        assert f"it runs in chunks of {rows} rows" in caplog.text
+    monkeypatch.setattr(_backends, "_available_memory_bytes", lambda _device: margin * (192 + 1152) - 1)
+    with pytest.raises(MemoryError, match="does not fit next to the response"):
+        _backends.torch_einsum_chunks(vdem, detector_response, *subscripts, device, host=True)
 
 
 @pytest.mark.skipif(not _mps_available(), reason="no MPS device")
@@ -203,6 +260,16 @@ def test_vdem_synthesis_torch_on_mps_refuses_a_budget_below_one_row(response, ra
     monkeypatch.setattr(torch.mps, "recommended_max_memory", lambda: 1)
     with pytest.raises(MemoryError, match="does not fit"):
         vdem_synthesis(raster, response, device="mps", backend="torch")
+
+
+@pytest.mark.cuda
+def test_vdem_synthesis_torch_on_cuda_refuses_a_budget_below_one_row(response, raster, monkeypatch) -> None:
+    torch = pytest.importorskip("torch")
+    if not torch.cuda.is_available():
+        pytest.skip("CUDA is not available")
+    monkeypatch.setattr(torch.cuda, "mem_get_info", lambda _device=None: (1, 2**40))
+    with pytest.raises(MemoryError, match="does not fit"):
+        vdem_synthesis(raster, response, device="cuda", backend="torch")
 
 
 @pytest.mark.skipif(not _mps_available(), reason="no MPS device")
