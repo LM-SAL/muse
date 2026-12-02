@@ -10,6 +10,7 @@ import pytest
 import xarray as xr
 from attrs import evolve
 
+import astropy.constants as const
 import astropy.units as u
 
 from muse.instrument import (
@@ -23,6 +24,7 @@ from muse.instrument import (
     read_spectral_response,
     save_effective_area,
     transform_flux_units,
+    transform_response_units,
 )
 from muse.instrument.atomic import cache
 from muse.instrument.atomic.backends import _MINIMUM_ABUNDANCE
@@ -192,7 +194,6 @@ def test_every_sg_product_is_written_once(sg_products):
 def test_every_ci_product_is_written_once(ci_products):
     assert _prefixes(ci_products) == [
         f"response_ci_171_waveband_{TAIL}",
-        f"response_ci_171_waveband_{TAIL}_DN",
         f"response_ci_171_{TAIL}_DN",
     ]
 
@@ -316,26 +317,37 @@ def test_cube_holds_the_lines_and_the_continuum_on_log_bins(ci_products):
     assert (cube.spectral_response.max(dim=[d for d in cube.spectral_response.dims if d != "line"]) > 0).all()
 
 
-def test_imager_response_is_the_dn_cube_sum(ci_products):
-    cube = read_spectral_response(_only(ci_products, f"ci_171_waveband_{TAIL}_DN"))
+def test_imager_response_is_the_photon_cube_in_dn_integrated(ci_products):
+    photons = read_spectral_response(_only(ci_products, f"ci_171_waveband_{TAIL}.zarr"))
     summed = read_response(_only(ci_products, f"ci_171_{TAIL}_DN"))
 
+    # the cube reads back with the gain and pair energy of its area, so it needs no more to reach DN
+    assert photons.gain.values.tolist() == [10.0] * photons.sizes["line"]
+    cube = transform_response_units(photons, "1e-27 cm5 DN / (Angstrom s)", detector="CI")
+    # a photon of the bin centered on w frees h c / w / 3.65 eV electrons, 10 of which make one DN
+    center = cube.wavelength_bounds.mean("bound")
+    per_photon = center.copy(data=(const.h * const.c / (center.values * u.AA) / (3.65 * u.eV) / 10).decompose().value)
+    # NaN where a bin holds no photons, and so no DN
+    ratio = cube.spectral_response / photons.spectral_response.where(photons.spectral_response > 0)
+    assert ratio.notnull().any()
+    expected = per_photon.broadcast_like(ratio).where(ratio.notnull()).transpose(*ratio.dims)
+    np.testing.assert_allclose(ratio.values, expected.values, rtol=1e-12)
     width = cube.wavelength_bounds.isel(bound=1) - cube.wavelength_bounds.isel(bound=0)
-    expected = (cube.spectral_response * width).sum(["wavelength_bin", "line"])
-    assert list(summed.line.values) == ["171 lines + continuum"]
+    expected = (cube.spectral_response * width).sum("wavelength_bin")
+    # the lines and each continuum component stay apart
+    assert list(summed.line.values) == list(photons.line.values)
     assert summed.detector_response.dims == ("line", "doppler_velocity", "logT", "pressure")
     assert summed.attrs["number_of_lines"] == 3
     assert summed.detector_response.attrs["units"] == "1e-27 cm5 DN / s"
     assert (summed.channel == CHANNEL).all()
-    np.testing.assert_allclose(
-        summed.detector_response.isel(line=0).transpose(*expected.dims).values, expected.values, rtol=1e-12
-    )
+    np.testing.assert_allclose(summed.detector_response.transpose(*expected.dims).values, expected.values, rtol=1e-12)
 
 
 @pytest.mark.usefixtures("_fake_continuum_backend")
 def test_each_imager_file_is_converted_with_its_own_detector(inputs, ci_products, tmp_path):
     twice_the_gain = {"gain": "20.0 electron / DN", "pair_energy": "3.65 eV / electron"}
     reference = read_response(_only(ci_products, f"response_ci_171_{TAIL}_DN")).detector_response
+    lines = reference.sizes["line"]
 
     # one file, given as it often is: a single path as a string
     gain = _ci(
@@ -346,7 +358,7 @@ def test_each_imager_file_is_converted_with_its_own_detector(inputs, ci_products
 
     # twice the electrons per DN halve the DN, and the product reads back with its own gain
     doubled = read_response(_only(gain, f"response_ci_171_{TAIL}_DN"))
-    assert doubled.gain.values.tolist() == [20.0]
+    assert doubled.gain.values.tolist() == [20.0] * lines
     xr.testing.assert_allclose(doubled.detector_response.drop_vars("gain"), (reference / 2).drop_vars("gain"))
 
 
@@ -407,7 +419,7 @@ def test_a_density_grid_goes_into_one_product_whole(inputs, tmp_path):
         *_sg_continuum(inputs, tmp_path / "continuum", **options),
     ]
 
-    assert len(written) == 8
+    assert len(written) == 7
     assert all(path.name.endswith(("_density.zarr.zip", "_density_DN.zarr.zip")) for path in written)
     cube = read_spectral_response(_only(written, "ci_171_waveband_testea_density.zarr"))
     assert cube.sizes["logD"] == 2
@@ -623,7 +635,7 @@ def test_every_product_holds_the_abundance_and_the_pressure_of_its_name(inputs, 
     ci = _ci(inputs, tmp_path / "ci", line_list_file=None, **options)
     continuum = _sg_continuum(inputs, tmp_path / "continuum", **options)
 
-    assert (len(sg), len(ci), len(continuum)) == (16, 12, 4)
+    assert (len(sg), len(ci), len(continuum)) == (16, 8, 4)
     np.testing.assert_allclose(peaks(sg, "FeIX171.073_detector"), expected)
     # In an imager cube the lines and the two-photon continuum grow with both.
     np.testing.assert_allclose(peaks(ci, "ci_171_waveband", line="171 lines"), expected)
@@ -894,7 +906,7 @@ def test_imager_files_that_state_their_detector_need_no_imager_in_the_defaults(i
         instrument_defaults=no_gains,
     )
 
-    assert len(products) == 3
+    assert len(products) == 2
     pair_energy = u.Quantity(read_response(_only(dn, f"ci_195_{TAIL}_DN")).attrs["pair_energy"])
     assert pair_energy == DEFAULTS_MUSE.pair_energy_CI.sel(channel=195).data
 
