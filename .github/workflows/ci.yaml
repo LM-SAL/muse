@@ -97,7 +97,7 @@ jobs:
         run: |
           sudo apt-get update && sudo apt-get install --yes graphviz
           uv pip install --system --editable '.[chianti,fiasco]' \
-            pytest pytest-doctestplus pytest-loguru pytest-mpl pytest-remotedata \
+            pytest pytest-doctestplus pytest-loguru pytest-mpl pytest-remotedata pytest-xdist \
             tox tox-uv tox-pypi-filter
           python -c "import fiasco; print(f'fiasco={fiasco.__version__}')" >> "${GITHUB_OUTPUT}"
       # fiasco reads its own HDF5 database, built by its version from the CHIANTI files
@@ -120,7 +120,7 @@ jobs:
           test -f "${XUVTOP}/ip/chianti.ip"
           test -f ~/.fiasco/chianti_dbase.h5
       - name: Test live CHIANTI workflows
-        run: python -m pytest muse -m chianti -rs
+        run: python -m pytest muse -m chianti -rs -n auto
       - name: Build docs with the full synthesis tutorial gallery
         run: tox -e build_docs-fullgallery
       - name: Save CHIANTI 11.0.2 database
