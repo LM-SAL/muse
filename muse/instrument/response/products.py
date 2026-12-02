@@ -514,15 +514,19 @@ def generate_ci_responses(
             raise ValueError(msg)
         run = _Run(generate_ci_responses, settings, call_inputs)
         _require_ci_files(run.effective_areas, instrument_defaults)
+        needed_range = effective_area_wavelength_range(run.effective_areas)
         load_line_list = _line_list_loader(
             run,
-            effective_area_wavelength_range(run.effective_areas),
+            needed_range,
             wavelength_range=line_list_wavelength_range,
             line_list_file=line_list_file,
             backend=line_list_backend,
             transition_boosts=transition_boosts,
             transition_selection=transition_selection,
         )
+        if line_list_file is None and line_list_wavelength_range is None:
+            # The default follows the files; a cube may take lines off its curve, an SG product only its waveband's.
+            run._shaping["line_list_wavelength_range"] = needed_range
         load_continuum = _continuum_loader(run, continuum_backend)
         doppler_velocity = _or_default(doppler_velocity, _DOPPLER_VELOCITY)
 
