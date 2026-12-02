@@ -235,11 +235,12 @@ def _validate_wavelength_range(wavelength_range: u.Quantity | None) -> tuple[flo
     if not np.all(np.isfinite(values)):
         msg = "wavelength_range must contain only finite values"
         raise ValueError(msg)
-    lower, upper = values
+    # Twelve digits drop the round-off of a unit conversion, so equal limits in any unit select the same transitions.
+    lower, upper = (float(f"{value:.12g}") for value in values)
     if lower >= upper:
         msg = "wavelength_range must be in increasing order"
         raise ValueError(msg)
-    return float(lower), float(upper)
+    return lower, upper
 
 
 def _normalize_species_names(values: list[str] | tuple[str, ...], name: str, pattern: str) -> list[str]:

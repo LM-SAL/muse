@@ -521,6 +521,16 @@ def test_a_resumed_call_keeps_only_products_of_a_line_list_over_its_range(inputs
         _ci(inputs, tmp_path, effective_area_files=wider, **options)
 
 
+@pytest.mark.usefixtures("line_list_calls")
+def test_resuming_ci_checks_the_physical_wavelength_limits(inputs, tmp_path, monkeypatch):
+    options = {"line_list_file": None, "include_continuum": False, "skip_existing": True}
+    first = _ci(inputs, tmp_path, **options)
+    monkeypatch.setattr(products_module, "_write_ci_products", _not_called)
+    assert _ci(inputs, tmp_path, line_list_wavelength_range=[15, 19.2] * u.nm, **options) == first
+    with pytest.raises(ValueError, match="made with other settings"):
+        _ci(inputs, tmp_path, line_list_wavelength_range=[149.9998, 192] * u.AA, **options)
+
+
 def test_products_of_an_earlier_muse_stop_the_call(inputs, tmp_path):
     (tmp_path / f"respfunc_171_FeIX171.073_waveband_{ABUNDANCE}_testea_pressure_3e+15_TEST_2026-01-01.zarr.zip").touch()
 
@@ -635,7 +645,7 @@ def test_a_repeated_abundance_is_taken_once(inputs, sg_products, tmp_path):
         (_sg, {"main_lines_by_channel": {171: ["Fe IX/../171.073"]}}, "would make a directory"),
         # a line-list range that does not cover the products, and one that is no pair of wavelengths
         (_sg, {"line_list_wavelength_range": [160, 170] * u.AA}, "does not cover what the products need"),
-        (_sg, {"line_list_wavelength_range": [100, 200, 300] * u.AA}, "must hold a lower and an upper wavelength"),
+        (_sg, {"line_list_wavelength_range": [100, 200, 300] * u.AA}, "exactly two values"),
     ],
 )
 def test_bad_options_stop_the_call_before_any_work(inputs, tmp_path, line_list_calls, generate, overrides, match):
