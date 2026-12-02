@@ -1,6 +1,6 @@
 [project]
 name = "muse"
-description = "A library to reduce and analyze data from the MUSE Mission."
+description = "Python tools for the Multi-slit Solar Explorer (MUSE) mission"
 requires-python = ">=3.13"
 readme = { file = "README.rst", content-type = "text/x-rst" }
 license-files = ["licenses/LICENSE.rst"]
