@@ -1,1 +1,0 @@
-The example data of the documentation gallery is rebuilt with the current ``muse.synthesis.create_simple_vdem`` and SG responses.

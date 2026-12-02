@@ -1,1 +1,0 @@
-``save_response`` no longer triggers the zarr warning about deprecated Blosc codec enums.

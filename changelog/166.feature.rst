@@ -1,1 +1,0 @@
-``read_response``, ``read_responses`` and ``align_response_and_vdem`` log a warning with the number of non-finite or negative values of a response, which resampling sets to zero, when the response is in memory. Positive infinity is now set to zero as well.

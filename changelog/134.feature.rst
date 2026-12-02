@@ -1,1 +1,0 @@
-``match_fov`` takes ``y_pixels``, the output height in pixels: a taller field is cropped, and a shorter one padded with ``pad_mode`` when ``extent="extend"``.
