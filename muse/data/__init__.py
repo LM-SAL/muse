@@ -32,9 +32,8 @@ def _data_release(version: str, frozen: str | None) -> str:
     return frozen
 
 
-_EXAMPLE_DATA_URL = (
-    f"https://github.com/LM-SAL/muse-data/releases/download/{_data_release(__version__, _DATA_RELEASE)}/"
-)
+# Its release is filled in at download, so muse.data imports whatever the version.
+_EXAMPLE_DATA_URL = "https://github.com/LM-SAL/muse-data/releases/download/{release}/"
 
 #: File name -> (download URL, SHA-256 hash, cache subdirectory).
 _REGISTRY = {
@@ -109,6 +108,7 @@ def fetch_example_data(name: str) -> Path:
         msg = "pooch is required to download the example data, install it with `pip install pooch`"
         raise ImportError(msg) from None
     url, known_hash, subdirectory = _REGISTRY[name]
+    url = url.format(release=_data_release(__version__, _DATA_RELEASE))
     cache = Path(pooch.os_cache("muse"))
     if url.endswith(".tar.gz"):
         # Directories, such as zarr stores, are published as tarballs; retrieve extracts once.

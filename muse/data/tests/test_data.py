@@ -3,6 +3,7 @@ import zipfile
 import pytest
 import xarray as xr
 
+import muse.data
 from muse.data import _data_release, fetch_example_data, open_example_dataset, save_example_dataset
 
 
@@ -47,3 +48,10 @@ def test_gallery_zip_round_trip(tmp_path, monkeypatch):
     with open_example_dataset(name, chunked=True) as reopened:
         assert reopened.flux.chunks == ((1, 1),)
         xr.testing.assert_identical(reopened.compute(), updated)
+
+
+def test_a_release_that_names_no_data_release_imports_but_downloads_nothing(monkeypatch):
+    monkeypatch.setattr(muse.data, "__version__", "0.4.0")
+
+    with pytest.raises(ValueError, match="names no muse-data release"):
+        fetch_example_data("flare_nature_astro")
