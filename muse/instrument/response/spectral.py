@@ -14,6 +14,7 @@ import astropy.constants as const
 import astropy.units as u
 from astropy.stats import gaussian_sigma_to_fwhm
 
+from muse.instrument.atomic.continuum import _NORMALIZATION, _centers_to_edges, _wavelength_bin_coords
 from muse.log import logger
 from muse.utils.utils import _require_increasing_axis, add_history, coord_as_unit, require_unit, update_attrs
 
@@ -23,7 +24,6 @@ __all__ = ["create_continuum_response", "create_log_wavelength_edges", "create_s
 _GAUSSIAN_WINDOW_SIGMA = 40
 _GAUSSIAN_EXPRESSION = "scaled * exp(-0.5 * (shift / width) ** 2) / gaussian_norm / width"
 _BIN_METHODS = ("center", "average")
-_NORMALIZATION = 1e-27
 
 
 @u.quantity_input(wavelength_range=u.AA)
@@ -312,37 +312,6 @@ def _wavelength_bins(
         return _wavelength_grid_in_angstrom(0.5 * (edges[1:] + edges[:-1]) * u.AA), edges
     grid = _wavelength_grid_in_angstrom(wavelength_grid)
     return grid, _centers_to_edges(grid.data)
-
-
-def _wavelength_bin_coords(centers, edges: np.ndarray) -> dict:
-    """
-    The ``wavelength_grid`` and ``wavelength_bounds`` coordinates of a binned response.
-    """
-    angstrom = {"units": str(u.AA)}
-    bounds = xr.DataArray(np.stack([edges[:-1], edges[1:]], axis=-1), dims=("wavelength_bin", "bound"), attrs=angstrom)
-    return {
-        "wavelength_grid": (
-            "wavelength_bin",
-            np.asarray(centers, dtype=float),
-            {**angstrom, "bounds": "wavelength_bounds"},
-        ),
-        "wavelength_bounds": bounds,
-    }
-
-
-def _centers_to_edges(centers: np.ndarray) -> np.ndarray:
-    """
-    Edges halfway between neighboring centers, extrapolated by half a bin at the ends.
-    """
-    centers = np.asarray(centers, dtype=float)
-    if centers.size < 2:
-        msg = "at least two bin centers are needed to infer bin edges"
-        raise ValueError(msg)
-    edges = np.empty(centers.size + 1)
-    edges[1:-1] = 0.5 * (centers[:-1] + centers[1:])
-    edges[0] = centers[0] - 0.5 * (centers[1] - centers[0])
-    edges[-1] = centers[-1] + 0.5 * (centers[-1] - centers[-2])
-    return edges
 
 
 def _instrumental_sigma_in_angstrom(instrumental_fwhm: u.Quantity) -> float:

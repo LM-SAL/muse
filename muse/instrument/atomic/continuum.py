@@ -19,7 +19,6 @@ from muse.instrument.atomic.backends import (
     _plasma_axis_units,
     _validate_plasma_inputs,
 )
-from muse.instrument.response.spectral import _NORMALIZATION, _centers_to_edges, _wavelength_bin_coords
 from muse.log import logger
 from muse.utils.utils import _require_increasing_axis, add_history
 
@@ -27,6 +26,7 @@ __all__ = ["create_chianti_continuum", "create_fiasco_continuum"]
 
 _COMPONENTS = ("free-free", "free-bound", "two-photon")
 _CONTINUUM_UNIT = u.erg * u.cm**3 / (u.s * u.AA)
+_NORMALIZATION = 1e-27
 
 
 @u.quantity_input(wavelength_grid=u.AA)
@@ -357,3 +357,34 @@ def _continuum_dataset(
         **_wavelength_bin_coords(wavelength_grid, _centers_to_edges(wavelength_grid)),
         line_wavelength=("line", np.full(len(_COMPONENTS), np.nan), {"units": str(u.AA)}),
     )
+
+
+def _wavelength_bin_coords(centers, edges: np.ndarray) -> dict:
+    """
+    The ``wavelength_grid`` and ``wavelength_bounds`` coordinates of a binned response.
+    """
+    angstrom = {"units": str(u.AA)}
+    bounds = xr.DataArray(np.stack([edges[:-1], edges[1:]], axis=-1), dims=("wavelength_bin", "bound"), attrs=angstrom)
+    return {
+        "wavelength_grid": (
+            "wavelength_bin",
+            np.asarray(centers, dtype=float),
+            {**angstrom, "bounds": "wavelength_bounds"},
+        ),
+        "wavelength_bounds": bounds,
+    }
+
+
+def _centers_to_edges(centers: np.ndarray) -> np.ndarray:
+    """
+    Edges halfway between neighboring centers, extrapolated by half a bin at the ends.
+    """
+    centers = np.asarray(centers, dtype=float)
+    if centers.size < 2:
+        msg = "at least two bin centers are needed to infer bin edges"
+        raise ValueError(msg)
+    edges = np.empty(centers.size + 1)
+    edges[1:-1] = 0.5 * (centers[:-1] + centers[1:])
+    edges[0] = centers[0] - 0.5 * (centers[1] - centers[0])
+    edges[-1] = centers[-1] + 0.5 * (centers[-1] - centers[-2])
+    return edges
