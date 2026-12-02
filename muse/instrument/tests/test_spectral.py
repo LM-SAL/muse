@@ -10,7 +10,6 @@ import astropy.constants as const
 import astropy.units as u
 from astropy.stats import gaussian_sigma_to_fwhm
 
-import muse.instrument.response.spectral as spectral_module
 from muse.instrument import create_effective_area
 from muse.instrument.response.spectral import _build_spectral_response as _build_spectral_response_impl
 from muse.instrument.response.spectral import create_log_wavelength_edges, create_spectral_response
@@ -49,6 +48,7 @@ def test_public_contract_records_history_and_excludes_unselected_lines():
     )
 
     assert response.line.values.tolist() == [main_line]
+    assert response.line.dtype == object  # saved as variable-length strings
     assert response.attrs["history"][0] == "create_chianti_line_list()"
     assert response.attrs["history"][1].startswith("create_spectral_response(")
     assert response.attrs["chianti_version"] == "10.1"
@@ -56,26 +56,12 @@ def test_public_contract_records_history_and_excludes_unselected_lines():
     assert u.Unit(response.spectral_response.attrs["units"]) == u.Unit("1e-27 erg cm3 / (Angstrom s sr)")
 
 
-def test_off_grid_contaminants_are_skipped(monkeypatch):
-    calls = []
-    evaluate = spectral_module._evaluate_gaussian_response
-    monkeypatch.setattr(
-        spectral_module,
-        "_evaluate_gaussian_response",
-        lambda *args, **kwargs: (calls.append(1), evaluate(*args, **kwargs))[1],
-    )
-    ll = fake_line_list(wavelength=[171.0, 171.5, 200.0, 300.0])
+def test_off_grid_contaminants_give_a_zero_component():
+    ll = fake_line_list(wavelength=[171.0, 200.0, 300.0])
     main = str(ll.full_name.values[0])
 
     response = _build_spectral_response(ll, main_lines=[main], include_contaminants=True)
 
-    assert len(calls) == 2  # main line + the one contaminant whose window reaches the grid
-    assert response.line.values.tolist() == [main, "contaminants"]
-
-    calls.clear()
-    response = _build_spectral_response(ll.isel(transition=[0, 2, 3]), main_lines=[main], include_contaminants=True)
-
-    assert len(calls) == 2  # one off-grid line is kept so the zero component still exists
     assert response.line.values.tolist() == [main, "contaminants"]
     assert float(response.spectral_response.sel(line="contaminants").max()) == 0.0
 
@@ -320,6 +306,23 @@ def test_selection_preserves_order_groups_duplicates_and_hides_contaminants_by_d
     )
 
 
+def test_a_float32_main_line_is_the_float32_sum_of_its_transitions():
+    line_list = fake_line_list(wavelength=[171.0, 171.0, 171.0])
+    line_list = line_list.assign(
+        gofnt=line_list.gofnt.astype(np.float32),
+        wavelength=line_list.wavelength.astype(np.float32),
+        full_name=("transition", ["Fe 171.0"] * 3),
+    )
+    kwargs = {"main_lines": ["Fe 171.0"], "doppler_velocity": DOPPLER_VELOCITY}
+
+    response = _build_spectral_response(line_list, **kwargs)
+    parts = [_build_spectral_response(line_list.isel(transition=[i]), **kwargs).spectral_response for i in range(3)]
+
+    assert response.spectral_response.dtype == np.float32
+    assert response.line_wavelength.dtype == np.float64
+    np.testing.assert_array_equal(response.spectral_response, parts[0] + parts[1] + parts[2])
+
+
 def test_no_main_lines_require_contaminant_opt_in():
     with pytest.raises(ValueError, match="include_contaminants=True"):
         create_spectral_response(fake_line_list(2), DEFAULT_WAVELENGTH_GRID, main_lines=None)
@@ -532,3 +535,45 @@ def test_inputs_in_other_units_give_the_same_response():
         xr.testing.assert_allclose(converted, reference)
     xr.testing.assert_identical(line_list_si, before[0])
     xr.testing.assert_identical(area_si, before[1])
+
+
+def test_a_main_line_is_the_same_with_and_without_contaminants():
+    line_list = fake_line_list(3)
+    line_list = xr.concat([line_list, line_list.isel(transition=[1])], dim="transition")
+    main_lines = [line_list.full_name[1].item(), line_list.full_name[0].item()]
+    response = _build_spectral_response(line_list, main_lines=main_lines)
+    with_contaminants = _build_spectral_response(line_list, main_lines=main_lines, include_contaminants=True)
+
+    xr.testing.assert_equal(with_contaminants.spectral_response.sel(line=main_lines), response.spectral_response)
+
+
+def test_no_contaminants_line_when_every_transition_is_a_main_line():
+    line_list = fake_line_list(2)
+
+    response = _build_spectral_response(line_list, include_contaminants=True)
+
+    assert response.line.values.tolist() == line_list.full_name.values.tolist()
+
+
+def test_each_line_takes_the_area_at_its_own_wavelength():
+    # The curve is 1.2, 2.0 and 2.8 cm2 at the three lines.
+    line_list = fake_line_list(3, wavelength=[170.2, 171.0, 171.8])
+    area = fake_effective_area([1.0, 3.0], [170.0, 172.0])
+    options = {"wavelength_edges": np.linspace(170.0, 172.0, 9) * u.AA, "main_lines": list(line_list.full_name.values)}
+
+    apart = create_spectral_response(line_list, effective_area=area, **options).spectral_response.sum("wavelength_bin")
+    unscaled = create_spectral_response(line_list, **options).spectral_response.sum("wavelength_bin")
+
+    np.testing.assert_allclose((apart / unscaled).mean("logT"), [1.2, 2.0, 2.8])
+
+
+def test_a_line_of_transitions_at_different_wavelengths_has_no_wavelength():
+    line_list = fake_line_list(wavelength=[171.0, 171.0, 171.2]).assign(full_name=("transition", ["a", "a", "b"]))
+    blend = line_list.assign(full_name=("transition", ["a", "b", "b"]))
+
+    np.testing.assert_array_equal(
+        _build_spectral_response(line_list, main_lines=["a", "b"]).line_wavelength, [171.0, 171.2]
+    )
+    np.testing.assert_array_equal(
+        _build_spectral_response(blend, main_lines=["a", "b"]).line_wavelength, [171.0, np.nan]
+    )
