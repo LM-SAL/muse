@@ -91,8 +91,7 @@ def test_transform_response_units_takes_the_calibration_of_its_channel():
 
 
 def test_transform_response_units_round_trips():
-    # Every other test converts away from erg/sr and stops; converting back takes each step
-    # of the chain with the opposite sign and must return the original values.
+    # Converting back takes each step of the chain with the opposite sign.
     response = _spectral_response()
     original_units = response.spectral_response.attrs["units"]
 
@@ -176,7 +175,7 @@ def test_transform_response_units_selects_detector_calibration():
     ci = transform_response_units(
         _spectral_response(), target_unit, channel=195 * u.AA, detector="ci", instrument_defaults=defaults
     )
-    # a channel the given pair energy makes the pair-energy table unnecessary for
+    # with pair_energy given, the pair-energy table need not hold the channel
     lacking = attrs.evolve(defaults, pair_energy_CI=ci_pair_energy.sel(channel=[195]))
     transform_response_units(
         _spectral_response(),
@@ -369,8 +368,7 @@ def test_transform_flux_units_round_trips():
 
 
 def test_transform_flux_units_electrons_to_data_numbers_needs_only_the_gain():
-    # No channel to take a pair energy from, and none is needed; the rest of the unit converts with it.
-    # Nor is a line wavelength: electrons to DN takes no photon energy.
+    # Electrons to DN needs no pair energy or line wavelength; / s to / min converts alongside.
     spectrum = _spectrum("electron / s", channel=None)
     spectrum = spectrum.assign_coords(line_wavelength=spectrum.line_wavelength * np.nan)
     out = transform_flux_units(spectrum, "DN / min", gain=4 * u.electron / u.DN)

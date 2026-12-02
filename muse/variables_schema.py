@@ -22,9 +22,8 @@ class FrozenDict(dict):
     """
     A read-only `dict`.
 
-    Unlike `types.MappingProxyType` it pickles, so frozen defaults work with
-    multiprocessing. Array values are writable again after unpickling, which is harmless
-    as each process has its own copy.
+    Unlike `types.MappingProxyType`, it pickles, so frozen defaults work with
+    multiprocessing; array values are writable again after unpickling.
     """
 
     def _readonly(self, *_args, **_kwargs):

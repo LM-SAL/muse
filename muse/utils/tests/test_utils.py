@@ -171,8 +171,6 @@ def test_add_history_appends_to_existing() -> None:
 
     demo(ds)
     assert _calls(ds) == ["first()", "demo(ds=<Dataset of a>)"]
-    # A dataset that has its date of creation gets a date of modification; the date of
-    # creation and the version that made it stay.
     assert STAMP.search(ds.attrs["history"][-1]).group(1) == ds.attrs["date_modified"]
     assert (ds.attrs["date_created"], ds.attrs["muse_version"]) == ("2026-01-01T00:00:00Z", "0.1")
 

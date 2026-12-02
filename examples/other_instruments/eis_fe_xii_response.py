@@ -61,8 +61,8 @@ response = response.assign(spectral_response=binned_response)
 print(response)
 
 ##############################################################################
-# Here we will plot the line profile summed over the temperature and
-# density grid, for three Doppler velocities.
+# Here we will plot the profile of both lines, summed over temperature,
+# at three Doppler velocities.
 
 profile = response.spectral_response.isel(pressure=0).sum(dim=["logT", "line"])
 fig, ax = plt.subplots()
@@ -93,8 +93,9 @@ ax.set_title("EIS Fe XII temperature sensitivity")
 ax.legend()
 
 ##############################################################################
-# For the Fe X 174.531/175.263 Å line list, an electron-density (``logD``)
-# grid was added. Right now, it is not used in the response.
+# The Fe X 174.531/175.263 Å line list is on an electron-density (``logD``)
+# grid, which the response keeps. It leaves out the effective area, as the EIS
+# throughput differs by about 25% between the two lines and would bias their ratio.
 
 density_line_list = open_example_dataset("eis_chianti_line_list_174_175_FeX_sun_coronal_2021_chianti_density.zarr.zip")
 density_response = create_spectral_response(
@@ -105,8 +106,8 @@ density_response = create_spectral_response(
 )
 
 ##############################################################################
-# If we take the per-Å response summed over the grid times the spacing.
-# It provides the total intensity of each line.
+# The per-Å response summed over the grid, times the spacing, is the total
+# intensity of each line.
 
 line_total = (density_response.spectral_response.sum(dim="wavelength_bin") * dispersion.to_value(u.AA)).assign_attrs(
     units=str(u.Unit(density_response.spectral_response.attrs["units"]) * u.AA)

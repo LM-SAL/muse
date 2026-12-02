@@ -443,7 +443,7 @@ def boost_transitions(line_list: xr.Dataset, boosts: dict[tuple[str, int, int], 
     Multiply the contribution functions of chosen transitions by a factor.
 
     SolarSoft's ``aia_bp_make_emiss``, for one, multiplies He II 303.786 Angstrom by 20 to
-    stand in for its optical depth; matching SolarSoft's AIA responses needs the same.
+    stand in for its optical depth.
 
     Parameters
     ----------
@@ -503,7 +503,6 @@ def rank_line_list(line_list: xr.Dataset, effective_area: xr.DataArray | xr.Data
     brightness = line_list.gofnt.max(dim=[dim for dim in line_list.gofnt.dims if dim != "transition"])
     units = u.Unit(line_list.gofnt.attrs["units"])
     if isinstance(effective_area, xr.Dataset) and "effective_area" in effective_area:
-        # Also read_effective_area's Dataset; its scalar channel coordinate is dropped.
         effective_area = effective_area["effective_area"].reset_coords(drop=True)
     if effective_area is not None:
         if not isinstance(effective_area, xr.DataArray) or effective_area.dims != ("wavelength",):

@@ -121,8 +121,7 @@ def coord_as_unit(ds: xr.Dataset, name: str, target_unit: u.UnitBase | str, labe
 
 
 def _axis_roundoff(low: float, high: float) -> float:
-    # A few float32 rounding steps whatever the dtype: float32 stores 7.1 as 7.0999999, and labels often pass
-    # through float32 even when stored as float64.
+    # float32 rounding steps whatever the dtype, as labels often pass through float32 even when stored as float64.
     return 16 * float(np.finfo(np.float32).eps) * max(abs(low), abs(high), 1.0)
 
 
@@ -130,8 +129,6 @@ def _require_increasing_axis(values: npt.ArrayLike, label: str, *, positive: boo
     """
     Raise `ValueError` unless ``values`` are one-dimensional, non-empty, finite,
     strictly increasing and, when ``positive``, above zero.
-
-    ``ndim`` is checked first because a scalar cannot be sliced.
     """
     values = np.asarray(values)
     if (
@@ -297,7 +294,7 @@ def _attr_safe(value: object) -> str | int | float | list | None:
     ``"<value> <unit>"``, a ``bool`` an ``int``, an array of up to 8 elements a list and
     a mapping one text of ``key=value`` pairs, written as in the history entry.
     """
-    if isinstance(value, Mapping):  # netCDF and Zarr store no mapping, so it becomes the text returned below
+    if isinstance(value, Mapping):
         texts = (
             " ".join(map(_entry_value, item)) if isinstance(item, tuple) else _entry_value(item)
             for item in value.values()

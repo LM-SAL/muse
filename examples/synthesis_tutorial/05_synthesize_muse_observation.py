@@ -24,7 +24,7 @@ vdem = open_example_dataset("muse_example_vdem.zarr.zip", chunked=True)
 vdem_raster = reshape_x_to_slit_step(match_fov(vdem))
 
 ##############################################################################
-# next we will use :func:`muse.instrument.read_responses` to load and concatenate
+# Next, :func:`muse.instrument.read_responses` loads and concatenates
 # the responses of the three bands.
 
 response_files = [

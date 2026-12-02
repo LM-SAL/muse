@@ -4,6 +4,7 @@ Tests for the continuum builders and the fold onto bins.
 
 import sys
 from types import SimpleNamespace
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -447,8 +448,6 @@ def test_fiasco_continuum_requires_an_ion():
 def test_both_backends_agree_live():
     pytest.importorskip("ChiantiPy")
     fiasco = pytest.importorskip("fiasco")
-    from pathlib import Path  # noqa: PLC0415
-
     if not Path(fiasco.defaults["hdf5_dbase_root"]).is_file():
         pytest.skip("fiasco's HDF5 database is not available")
     kwargs = {"pressure": PRESSURE, "abundance": "sun_coronal_2021_chianti", "minimum_abundance": 0.05}

@@ -52,12 +52,11 @@ def load_or_create_line_list(
     The file is ``line_list_<backend>_<lower>-<upper>A_<abundance>[_density].zarr.zip``,
     with ``_density`` for a density grid. A file with more plasma points than requested
     serves the requested ones. One on other temperatures, missing a requested plasma point
-    or with another minimum abundance is refused and left in place, as other processes may
-    be reading it.
+    or with another minimum abundance is refused and left in place.
 
     While a file is created, ``<file>.lock`` beside it names the creating process, and
-    another call for that file raises instead of waiting. A killed process, say at the time
-    limit of a batch job, leaves the lock behind: delete it by hand.
+    another call for that file raises instead of waiting. A killed process leaves the
+    lock behind: delete it by hand.
 
     Parameters
     ----------
@@ -75,8 +74,7 @@ def load_or_create_line_list(
         What creates a missing line list, by default ``"fiasco"``; ``"chianti"`` needs
         ChiantiPy and ``XUVTOP``.
     create_if_missing : `bool`, optional
-        If `False`, raise for a missing file instead of creating it, so that one of many
-        processes does not start the costly creation; by default `True`.
+        If `False`, raise for a missing file instead of creating it; by default `True`.
     chianti_version : `str`, optional
         Refuse a line list of another CHIANTI version than this, e.g. ``"11.0.2"``, as the
         file name does not carry it; by default any version is accepted.

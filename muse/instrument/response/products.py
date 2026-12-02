@@ -62,7 +62,6 @@ _DOPPLER_VELOCITY = np.arange(-1000, 1010, 10) * u.km / u.s
 # A continuum varies slowly with wavelength, so its velocities are coarser.
 _CONTINUUM_DOPPLER_VELOCITY = np.arange(-1000, 1001, 200) * u.km / u.s
 _ANGSTROM = {"units": str(u.AA)}
-# The attributes that record the software and database that made a line list or a continuum.
 _VERSION_ATTRS = ("chianti_version", "chiantipy_version", "fiasco_version")
 
 
@@ -99,10 +98,9 @@ def generate_sg_responses(
 
     Per file, abundance and plasma point (one pressure, or a whole density grid), every
     main line of the channel gets a waveband cube and that cube mapped onto the slits of
-    the detector, one line at a time so that one detector response is in memory. The
-    brightest other lines of the waveband, summed, get the same pair as the
-    ``contaminants``; a waveband with no other line logs a warning and gets none. One line
-    list per abundance serves every file.
+    the detector. The brightest other lines of the waveband, summed, get the same pair as
+    the ``contaminants``; a waveband with no other line logs a warning and gets none. One
+    line list per abundance serves every file.
 
     Each product is a zipped zarr store,
     ``<abundance>/response_sg_<channel>_<line>_<kind>_<label>_<plasma>.zarr.zip``:
@@ -178,7 +176,7 @@ def generate_sg_responses(
     skip_existing : `bool`, optional
         If `True`, existing products are kept and only the missing ones made, to finish a
         call that stopped halfway; one made with other settings raises. By default an
-        existing product raises, as its name does not carry every setting.
+        existing product raises.
     workers : `int`, optional
         Processes the fiasco backend splits the ions over, by default 1; ``-1`` uses every
         CPU this process may run on. Unused by ChiantiPy.
@@ -444,12 +442,8 @@ def generate_ci_responses(
         imager must give ``gain`` and ``pair_energy`` in its attributes, and should give
         ``pixel_width`` and ``pixel_height``, else taken from ``instrument_defaults``;
         `muse.instrument.create_aia_effective_area` writes all four.
-    instrument_defaults : `~muse.variables_schema.InstrumentDefaults`, optional
+    instrument_defaults, temperature, pressure, density, doppler_velocity
         As for `generate_sg_responses`.
-    temperature, pressure, density
-        As for `generate_sg_responses`.
-    doppler_velocity : `astropy.units.Quantity`, optional
-        By default -1000 to 1000 km / s in steps of 10 km / s.
     maximum_lines : `int`, optional
         How many of the brightest lines of a channel go into its products, by default 10000;
         at least 1.
@@ -1037,7 +1031,6 @@ def _detector_kwargs(area: xr.Dataset, detector: str, instrument_defaults: Instr
     The detector of an effective area for `transform_response_units`: its file's
     attributes, else ``instrument_defaults``.
     """
-    detector = detector.upper()
     channel = _channel(area)
     kwargs = {name: getattr(instrument_defaults, f"{name}_{detector}") for name in ("pixel_width", "pixel_height")}
     for name in ("gain", "pair_energy"):

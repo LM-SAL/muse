@@ -430,8 +430,7 @@ def fake_response_file_contents():
 
     Carries the public names and units, as `muse.instrument.save_response` writes them,
     and the ``pressure``, ``abundance`` and ``effective_area`` extras the files have, in
-    the files' dimension order (pressure, logT, line, doppler_velocity, abundance, slit,
-    detector_x_pixel).
+    the files' dimension order.
     """
     n_logT, n_doppler_velocity, n_slit, n_pixel, n_wavelength = 5, 7, 4, 8, 6
     logT_axis = np.linspace(5.0, 7.0, n_logT)
@@ -440,7 +439,6 @@ def fake_response_file_contents():
     detector_x_pixel = np.arange(n_pixel)
     wavelength = np.linspace(160.0, 180.0, n_wavelength)
 
-    # Smooth, non-negative response: Gaussian in logT x velocity, gently modulated by slit/pixel.
     logT_profile = np.exp(-(((logT_axis - 6.0) / 0.4) ** 2))
     doppler_velocity_profile = np.exp(-((doppler_velocity_axis / 150.0) ** 2))
     slit_profile = 1.0 + 0.05 * np.cos(np.pi * slit_axis / n_slit)

@@ -97,7 +97,7 @@ def _chain_conversion(
 
     The wavelength (Angstrom), the pair energy (eV / electron) and the gain (electron /
     DN) are paired by dimension name, and each must lie along dimensions of
-    ``variable``: one that does not would add its dimension to the result.
+    ``variable``.
     """
     given = {"pair_energy": pair_energy, "gain": gain}
     wavelength, *rest = xr.broadcast(wavelength, *(array for array in given.values() if array is not None))
@@ -148,12 +148,8 @@ def transform_response_units(
     Steps along the detector chain energy -> photon -> electron -> data number (DN), and
     from per steradian to per detector pixel, as ``new_units`` requires.
 
-    `muse.instrument.map_response_to_sg_detector` and
-    `muse.instrument.map_response_to_ci_detector` pass the units through. A response is
-    converted before the mapping, on its wavelength grid, or after
-    `muse.instrument.map_response_to_sg_detector`, at the wavelength of each detector
-    pixel. `muse.instrument.map_response_to_ci_detector` integrates over the band of an
-    imager, whose pixels then have no one wavelength: convert an imager response before it.
+    Convert before `muse.instrument.map_response_to_ci_detector`, and before or after
+    `muse.instrument.map_response_to_sg_detector`; both pass the units through.
 
     Parameters
     ----------
@@ -231,7 +227,7 @@ def transform_response_units(
         except KeyError:
             msg = f"unsupported MUSE {detector.upper()} channel {channel}"
             raise ValueError(msg) from None
-    # Not read below: add_history stores them from locals(), and read_response makes a product's coordinates from that.
+    # For add_history, whose record read_response turns into a product's coordinates.
     gain = gain_on.values * u.electron / u.DN if gain is None else gain
     pair_energy = pair_energy_on.values * u.eV / u.electron if pair_energy is None else pair_energy
 
@@ -270,18 +266,17 @@ def transform_flux_units(
     Convert the flux of a spectrum between photons, electrons and data numbers (DN).
 
     A photon frees ``h c / wavelength / pair_energy`` electrons and ``gain`` electrons make
-    one DN, line by line at the line's wavelength or, with
-    ``wavelength="detector_wavelength"``, pixel by pixel at the pixel's own. The rest of
-    the unit, such as ``/ s``, can only change to an equivalent one, such as ``/ min``.
+    one DN. The rest of the unit, such as ``/ s``, can only change to an equivalent one,
+    such as ``/ min``.
 
     Parameters
     ----------
     spectrum : `xarray.Dataset`
         E.g. from `muse.synthesis.vdem_synthesis`, with units on ``flux`` and on a
         ``line_wavelength`` coordinate along one dimension of ``flux``, such as ``line``
-        or ``channel``. An entry with a NaN line wavelength, such as the continuum or a
-        channel summed over lines of different wavelengths, has no photon energy, so a spectrum that holds one
-        cannot be converted between photons and electrons or DN.
+        or ``channel``. With a NaN line wavelength, as for the continuum or a channel
+        summed over lines of different wavelengths, the spectrum cannot be converted
+        between photons and electrons or DN at the default ``wavelength``.
     new_units : `str`
         Target units, as an `astropy.units.Unit` string, e.g. ``"DN / s"``.
     wavelength : `str`, optional
@@ -300,9 +295,8 @@ def transform_flux_units(
     pair_energy : `astropy.units.Quantity`, optional
         Mean energy that frees one electron-hole pair in silicon, one value or one for
         each value of the ``wavelength`` coordinate. If `None`, the ``pair_energy``
-        coordinate of ``spectrum`` (a spectrum made
-        from a response of `muse.instrument.read_response` has one), else each line's channel value
-        from ``instrument_defaults``. Read only for a conversion between photons and
+        coordinate of ``spectrum``, else each line's channel value from
+        ``instrument_defaults``. Read only for a conversion between photons and
         electrons or DN.
     instrument_defaults : `~muse.variables_schema.InstrumentDefaults`, optional
         The calibrations to fall back on, by default `~muse.variables.DEFAULTS_MUSE`.

@@ -23,17 +23,15 @@ from muse.data import fetch_example_data, open_example_dataset
 from muse.instrument import create_spectral_response
 
 ##############################################################################
-# First we will load the line list for Fe XII 195.119 Å, which is the same as used in the
+# First we will load the line list of the
 # :ref:`EIS response example <sphx_glr_generated_gallery_other_instruments_eis_fe_xii_response.py>`.
-#
-# Fe XII 195.119 Å is in EUVST's short-wave (SW) channel which ranges from 170 to 212 Å.
+# Fe XII 195.119 Å is in EUVST's short-wave (SW) channel, 170 to 212 Å.
 
 line_list = open_example_dataset("eis_chianti_line_list_195_FeXII_sun_coronal_2021_chianti.zarr.zip")
 
 ##############################################################################
-# ECLIPSE provides the EUVST instrument model but please be aware that ECLIPSE updates
-# the instrument model as EUVST is built, so these numbers follow the installed version of
-# ECLIPSE.
+# ECLIPSE updates its EUVST model as the instrument is built, so these numbers
+# follow the installed version.
 
 telescope = Telescope_EUVST()
 detector = Detector_SWC()

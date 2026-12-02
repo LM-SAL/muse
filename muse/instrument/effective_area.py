@@ -160,9 +160,8 @@ def create_aia_effective_area(
         filter (94 with 304, 131 with 335), by default `True`. For 335 it rivals the
         channel's own peak.
     include_degradation : `bool`, optional
-        Apply ``aiapy.calibrate.degradation`` at ``obstime``, by default `False`, as it is
-        not exactly 1 even at the default ``obstime``. Set it, with ``obstime``, to compare
-        with observations.
+        Apply ``aiapy.calibrate.degradation`` at ``obstime``, by default `False`. Set it,
+        with ``obstime``, to compare with observations.
     include_eve_correction : `bool`, optional
         Apply the EVE cross-calibration factor of ``obstime``, SolarSoft's ``/evenorm``, by
         default `True`.

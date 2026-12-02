@@ -4,7 +4,7 @@ Synthesize an EIS Fe XII spectrum
 =================================
 
 Here we will synthesize an EIS Fe XII 195 Å raster from the VDEM of the
-:ref:`MUSE synthesis tutorial <sphx_glr_generated_gallery_synthesis_tutorial_05_synthesize_muse_observation.py>`.
+:ref:`MUSE synthesis tutorial <sphx_glr_generated_gallery_synthesis_tutorial_01_create_vdem.py>`.
 """
 
 import matplotlib.pyplot as plt
@@ -19,7 +19,7 @@ from muse.instrument import create_spectral_response
 from muse.synthesis import calculate_moments, vdem_synthesis, wavelength_to_doppler
 
 ##############################################################################
-# First item is to load the VDEM (either from the MUSE synthesis tutorial or your own).
+# First we will load the example VDEM, or your own.
 
 vdem = open_example_dataset("muse_example_vdem.zarr.zip", chunked=True)
 
@@ -61,8 +61,7 @@ binned_response = (response.spectral_response * dispersion.to_value(u.AA)).assig
 response = response.assign(spectral_response=binned_response)
 
 ##############################################################################
-# Now we will call :func:`muse.synthesis.vdem_synthesis`
-# to produce the synthesized spectrum.
+# Now we will synthesize the spectrum.
 
 spectrum = vdem_synthesis(vdem, response).compute()
 print(spectrum)

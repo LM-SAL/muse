@@ -23,7 +23,7 @@ from muse.instrument import (
 from muse.variables import DEFAULTS_MUSE
 
 ##############################################################################
-# Open the line lists from the previous step. If you start here, the example downloads the published copies.
+# Open the line lists from the previous step.
 
 abundance = "sun_coronal_2021_chianti"
 bands = {

@@ -12,8 +12,7 @@ as a function of temperature, velocity and position, from a MURaM simulation.
 
 .. note::
 
-    This example is not run in the gallery, as has high RAM requirements,
-    this is the reason there is no plot.
+    This example is not run in the gallery, as it needs a lot of memory, so it shows no plot.
 """
 
 import matplotlib.pyplot as plt
@@ -27,15 +26,11 @@ from muse.data import fetch_example_data, save_example_dataset
 from muse.synthesis import calculate_moments, create_simple_vdem
 
 ##############################################################################
-# First we will fetch the MURaM flare snapshot, which is a 3D cube of temperature, density and velocity.
-#
-# From here, we will need to load the correct parameters to create the VDEM.
-# `PlasmaCalcs <https://plasmacalcs.readthedocs.io/>`__ :cite:p:`plasmacalcs` reads the plasma of a
-# MURaM :cite:p:`vogler_2005,rempel_2017` flare snapshot
-# (`stored at Stanford <https://purl.stanford.edu/dv883vb9686>`__, from :cite:t:`cheung_2019`).
-#
-# PlasmaCalcs can also one to add more options such as absorption, other interpolation methods,
-# TRAC, limb views.
+# First we will fetch a MURaM :cite:p:`vogler_2005,rempel_2017` flare snapshot
+# (`stored at Stanford <https://purl.stanford.edu/dv883vb9686>`__, from :cite:t:`cheung_2019`),
+# a 3D cube of temperature, density and velocity.
+# `PlasmaCalcs <https://plasmacalcs.readthedocs.io/>`__ :cite:p:`plasmacalcs` reads the VDEM inputs
+# from it, and also offers absorption, other interpolation methods, TRAC and limb views.
 
 simulation_path = fetch_example_data("flare_nature_astro")
 
@@ -46,8 +41,7 @@ temperature = muram_calc("T").values * u.K
 # Mass per hydrogen nucleus in g, hardcoded to avoid depending on the Bifrost abundance tables.
 r_per_nH_tot = 2.383931923587366e-24
 n_H = muram_calc("r") / r_per_nH_tot
-# The contribution functions are per n_e n_H, and the snapshot has no electron density.
-# Where the MUSE lines form, Hydrogen and Helium are fully ionized:
+# The snapshot has no n_e; H and He are fully ionized where the MUSE lines form:
 # n_e = (1 + 2 A_He) n_H, with A_He of the responses' sun_coronal_2021_chianti abundances.
 electrons_per_hydrogen = 1 + 2 * 10 ** (10.914 - 12)
 ne_nh = electrons_per_hydrogen * n_H**2

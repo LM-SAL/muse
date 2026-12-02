@@ -46,8 +46,7 @@ TAIL = "testea_pressure_3e+15"
 
 def _waveband(channel):
     """
-    The ends of an SG waveband of ``DEFAULTS_MUSE`` in Angstrom: the half width over the
-    spectral order of the channel, on either side of it.
+    The ends of an SG waveband of ``DEFAULTS_MUSE`` in Angstrom.
     """
     order = int(DEFAULTS_MUSE.channel_spectral_order_SG.sel(channel=channel))
     return channel + np.array([-1, 1]) * DEFAULTS_MUSE.waveband_half_width_SG.to_value(u.AA) / order
@@ -212,12 +211,10 @@ def test_products_record_what_made_them(sg_products, ci_products):
     assert response.attrs["abundance"] == ABUNDANCE
     assert response.attrs["effective_area_file"] == "effective_area_channel_171_TEST.zarr"
     assert response.attrs["maximum_contaminants"] == 3
-    # Made from a given line list: its file is recorded, by name alone. Neither a backend nor
-    # a minimum abundance is claimed for it, as neither was applied in this call.
+    # A given line list is recorded by name alone: no backend or minimum abundance was applied in this call.
     assert response.attrs["line_list_file"] == "line_list_pressure.nc"
     assert "line_list_backend" not in response.attrs
     assert "minimum_abundance" not in response.attrs
-    # the database and the software of the line list, and the whole chain of calls up to this read
     assert (response.attrs["chianti_version"], response.attrs["fiasco_version"]) == ("11.0.2", "0.0.test")
     # the line list and the effective area first: a product keeps how its inputs were made
     assert [entry.split("(")[0] for entry in response.attrs["history"]] == [
@@ -232,8 +229,7 @@ def test_products_record_what_made_them(sg_products, ci_products):
     assert "maximum_contaminants=3" in response.attrs["history"][-2]
 
     cube = read_spectral_response(_only(ci_products, f"ci_171_waveband_{TAIL}.zarr"))
-    # An imager cube records its continuum: that it is included, its backend and minimum
-    # abundance, and the calls that made it, which enter the history before the unit conversion.
+    # An imager cube records its continuum, whose calls enter the history before the unit conversion.
     assert (cube.attrs["include_continuum"], cube.attrs["continuum_backend"]) == (1, "fiasco")
     assert cube.attrs["minimum_abundance"] == _MINIMUM_ABUNDANCE
     assert cube.attrs["continuum_fiasco_version"] == "0.0.test"
@@ -347,10 +343,6 @@ def test_settings_keyed_by_a_wavelength_count_as_those_keyed_by_a_number(inputs,
 
 
 def test_a_pressure_is_taken_by_value_from_a_longer_line_list(inputs, sg_products, tmp_path):
-    """
-    A call for one pressure reads a line list made for several and takes its own by
-    value, not by position.
-    """
     path = tmp_path / "two_pressures.nc"
     # Another pressure first and ten times brighter: taking the first would show.
     _line_list(pressure=[3e14, 3e15], scale=[10, 1]).to_netcdf(path)
@@ -750,11 +742,8 @@ def test_the_generators_on_live_chianti(tmp_path):
 
 def test_the_sg_products_follow_the_instrument_defaults_they_are_given(inputs, sg_products, tmp_path):
     """
-    Every instrument value the SG generators look up comes from ``instrument_defaults``:
-
-    the detector geometry, the spectral order, the waveband, the FWHM, the main lines
-    and the pixel size. Nothing falls back to ``DEFAULTS_MUSE``, and the products say
-    the defaults were others.
+    Every instrument value the SG generators look up comes from ``instrument_defaults``,
+    and the products say the defaults were others.
     """
     by_channel = {"coords": {"channel": [108, 171, 284]}, "dims": "channel"}
     defaults = evolve(

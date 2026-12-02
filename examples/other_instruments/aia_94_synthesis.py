@@ -5,7 +5,7 @@ Synthesize an AIA 94 Å image
 
 Here we will synthesize an AIA 94 Å image from the VDEM of the
 :ref:`MUSE synthesis tutorial
-<sphx_glr_generated_gallery_synthesis_tutorial_05_synthesize_muse_observation.py>`
+<sphx_glr_generated_gallery_synthesis_tutorial_01_create_vdem.py>`
 with the response of the
 :ref:`AIA response example
 <sphx_glr_generated_gallery_other_instruments_aia_94_response.py>`.
@@ -36,7 +36,7 @@ from muse.synthesis import vdem_synthesis
 from muse.transforms import match_fov
 
 ##############################################################################
-# First item is to load the VDEM (either from the MUSE synthesis tutorial or your own).
+# First we will load the example VDEM, or your own.
 
 vdem = open_example_dataset("muse_example_vdem.zarr.zip", chunked=True)
 
@@ -85,8 +85,7 @@ vdem_aia = match_fov(vdem, pixel_width=detector["pixel_width"], pixel_height=det
 aia_response, vdem_aia = align_response_and_vdem(aia_response, vdem_aia)
 
 ##############################################################################
-# By summing over temperature and velocity, it leaves one image for the entire
-# response.
+# Summing over temperature and velocity leaves one image per line, which we then add up.
 
 spectrum = vdem_synthesis(vdem_aia, aia_response, sum_over=("logT", "doppler_velocity"))
 print(spectrum)
