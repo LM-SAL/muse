@@ -544,6 +544,14 @@ def test_sum_lines_per_channel_adds_the_lines_of_each_channel(response) -> None:
     assert out.attrs["history"][-1].startswith("sum_lines_per_channel(")
 
 
+def test_sum_lines_per_channel_takes_a_channel_coordinate_read_lazily(response) -> None:
+    lazy = response.assign_coords(channel=("line", dask_array.from_array(response.channel.values)))
+
+    xr.testing.assert_equal(
+        synthesis_utils.sum_lines_per_channel(lazy), synthesis_utils.sum_lines_per_channel(response)
+    )
+
+
 def test_sum_lines_per_channel_keeps_the_order_in_which_channels_first_appear(response) -> None:
     reversed_lines = response.isel(line=slice(None, None, -1))
 
