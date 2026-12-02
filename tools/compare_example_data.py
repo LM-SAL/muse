@@ -17,7 +17,7 @@ from pathlib import Path
 
 import numpy as np
 
-from muse.data import _REGISTRY, fetch_example_data
+from muse.data import _ZARR_HASHES, fetch_example_data
 from muse.utils.utils import _open_dataset_file
 
 # Written anew by every build, or by the environment; a change that matters shows in the values.
@@ -29,6 +29,8 @@ BIN_RTOL = 1e-2
 BIN_SHARE = 1e-3
 # float64 values (line lists, coordinates) agree between machines to 1e-15.
 STRICT_RTOL = 1e-5
+# Tutorial 09 reads this published line list. The gallery builds the other registered ZIPs.
+INPUT_ONLY = {"muse_chianti_line_list_171_FeIX171.073_sun_coronal_2021_chianti_density.zarr.zip"}
 
 
 def blocks(a) -> list[dict]:
@@ -120,14 +122,13 @@ def main(folder: str) -> int:
     # An empty output folder, so fetch_example_data downloads the uploaded copy.
     with tempfile.TemporaryDirectory() as empty:
         os.environ["MUSE_SYNTHESIS_TUTORIAL_OUTPUT_DIR"] = empty
-        for name in sorted(name for name in _REGISTRY if name.endswith(".zarr.zip")):
+        for name in sorted(_ZARR_HASHES.keys() - INPUT_ONLY):
             if name not in built:
                 print(f"{name}: not built")
+                failed = True
                 continue
-            problems = differences(
-                _open_dataset_file(built[name], chunked=False),
-                _open_dataset_file(fetch_example_data(name), chunked=False),
-            )
+            with _open_dataset_file(built[name]) as local, _open_dataset_file(fetch_example_data(name)) as uploaded:
+                problems = differences(local, uploaded)
             print(f"{name}: " + ("; ".join(problems) if problems else "the same"))
             failed |= bool(problems)
     return int(failed)
