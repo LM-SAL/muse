@@ -13,8 +13,8 @@ from muse.log import logger
 from muse.utils.utils import (
     _axis_roundoff,
     _open_dataset_file,
-    _replace_atomically,
     _to_zarr,
+    _write_atomically,
     add_history,
     coord_as_unit,
     require_unit,
@@ -61,11 +61,12 @@ def save_response(
     Notes
     -----
     Zarr uses Blosc/Zstd level 3 with bit-shuffle, netCDF zlib level 1 with shuffle.
+    On POSIX, ZIP and netCDF files use a hard link to publish the completed file without overwriting another save.
     """
     _validate_response(response, "response")
     response_file = _check_destination(response_file)
     chunked = response.drop_encoding().chunk(_response_chunks(response, chunks))
-    _replace_atomically(response_file, lambda staging: _write_chunked(chunked, staging, "detector_response"))
+    _write_atomically(response_file, lambda staging: _write_chunked(chunked, staging, "detector_response"))
 
 
 def _check_destination(destination: str | Path, *, what: str = "response", argument: str = "response_file") -> Path:
@@ -392,7 +393,8 @@ def read_responses(
     Parameters
     ----------
     response_files : `Sequence` of `str` or `pathlib.Path`
-        Response files, in order, each with a ``channel`` coordinate.
+        Line-resolved response files, in order, each with a ``channel`` coordinate.
+        Open a channel-summed file with `read_response`.
     logT, doppler_velocity, number_of_slits, logT_method, doppler_velocity_method
         As for `muse.instrument.read_response`.
     chunked : `bool`, optional
@@ -406,7 +408,7 @@ def read_responses(
     Raises
     ------
     ValueError
-        If no file is given, a file has no ``channel`` coordinate, or the files
+        If no file is given, a file lacks a ``line`` dimension or ``channel`` coordinate, or the files
         are of different instrument defaults or units.
     TypeError
         If ``logT`` or ``doppler_velocity`` is not a Quantity.
@@ -427,6 +429,9 @@ def read_responses(
                 doppler_velocity_method=doppler_velocity_method,
                 chunked=chunked,
             ).drop_vars("effective_area", errors="ignore")
+            if "line" not in dataset.detector_response.dims:
+                msg = f"{response_file} has no line dimension; use read_response for a channel-summed file"
+                raise ValueError(msg)
             if "channel" not in dataset.coords:
                 msg = f"{response_file} has no channel coordinate, which read_responses takes the channel from"
                 raise ValueError(msg)
@@ -484,7 +489,7 @@ def save_spectral_response(response: xr.Dataset, response_file: str | Path) -> N
     response_file = _check_destination(response_file)
     chunks = {name: 1 for name in ("line", "logT", "pressure", "logD", "abundance") if name in response.dims}
     chunked = response.drop_encoding().chunk(chunks)
-    _replace_atomically(response_file, lambda staging: _write_chunked(chunked, staging, "spectral_response"))
+    _write_atomically(response_file, lambda staging: _write_chunked(chunked, staging, "spectral_response"))
 
 
 def read_spectral_response(response_file: str | Path) -> xr.Dataset:

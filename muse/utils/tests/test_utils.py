@@ -13,8 +13,8 @@ import astropy.units as u
 from muse.utils import utils as utils_module
 from muse.utils.utils import (
     _instrument_defaults_label,
-    _replace_atomically,
     _require_increasing_axis,
+    _write_atomically,
     add_history,
     coord_as_unit,
     update_attrs,
@@ -244,7 +244,7 @@ def test_a_staging_file_still_open_does_not_hide_the_error_of_the_write(tmp_path
     with monkeypatch.context() as patch:
         patch.setattr(Path, "unlink", in_use_once)
         with pytest.raises(RuntimeError, match="write failed"):
-            _replace_atomically(tmp_path / "out.nc", write)
+            _write_atomically(tmp_path / "out.nc", write)
 
     assert refused
     assert not list(tmp_path.iterdir())

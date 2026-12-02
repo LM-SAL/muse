@@ -10,6 +10,7 @@ import xarray as xr
 import astropy.units as u
 
 from muse.instrument import align_response_and_vdem
+from muse.instrument.response import io
 from muse.instrument.response.io import read_response, read_responses, save_response, save_spectral_response
 from muse.tests.helpers import fake_response, fake_response_file_contents, fake_vdem
 
@@ -122,6 +123,25 @@ def test_a_failed_save_response_leaves_nothing_behind(tmp_path, fmt) -> None:
     assert not list(tmp_path.iterdir())
     save_response(response, path)
     np.testing.assert_allclose(read_response(path).detector_response.values, data.values)
+
+
+@pytest.mark.parametrize("fmt", ["nc", "zarr", "zarr.zip"])
+def test_overlapping_saves_keep_the_first_completed_response(tmp_path, monkeypatch, fmt):
+    path = tmp_path / f"response.{fmt}"
+    response = _small_response()
+    write = io._write_chunked
+
+    def publish_competitor(*args):
+        write(*args)
+        monkeypatch.setattr(io, "_write_chunked", write)
+        save_response(response.assign_attrs(writer="first"), path)
+
+    monkeypatch.setattr(io, "_write_chunked", publish_competitor)
+    with pytest.raises(FileExistsError):
+        save_response(response.assign_attrs(writer="second"), path)
+    with read_response(path) as saved:
+        assert saved.attrs["writer"] == "first"
+    assert list(tmp_path.iterdir()) == [path]
 
 
 def test_save_response_accepts_chunk_overrides(tmp_path) -> None:
@@ -469,6 +489,13 @@ def test_read_responses_refuses_a_file_without_a_channel(tmp_path) -> None:
     path = _write(fake_response_file_contents().drop_vars("channel"), tmp_path / "a.zarr", "zarr")
 
     with pytest.raises(ValueError, match="has no channel coordinate"):
+        read_responses([path])
+
+
+def test_read_responses_refuses_a_channel_summed_file(tmp_path) -> None:
+    response = fake_response_file_contents().swap_dims(line="channel").drop_vars("line")
+    path = _write(response, tmp_path / "channels.nc", "nc")
+    with pytest.raises(ValueError, match="use read_response for a channel-summed file"):
         read_responses([path])
 
 

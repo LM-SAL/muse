@@ -22,7 +22,7 @@ from muse.instrument.atomic.backends import _MINIMUM_ABUNDANCE, _validate_plasma
 from muse.instrument.atomic.continuum import create_chianti_continuum, create_fiasco_continuum
 from muse.instrument.atomic.linelist import create_chianti_line_list, create_fiasco_line_list
 from muse.log import logger
-from muse.utils.utils import _replace_atomically, _to_zarr
+from muse.utils.utils import _to_zarr, _write_atomically
 
 __all__ = ["load_or_create_continuum", "load_or_create_line_list"]
 
@@ -325,7 +325,7 @@ def _load_or_create(
                     for name, variable in created.data_vars.items()
                     if request.plasma_dim in variable.dims
                 }
-                _replace_atomically(path, lambda staging: _to_zarr(created, staging, encoding=encoding))
+                _write_atomically(path, lambda staging: _to_zarr(created, staging, encoding=encoding), overwrite=True)
     logger.info(f"Reading the {what} from {path}")
     # Read back also when just created, so the first call returns what later ones will; lazily, for the part asked.
     store = ZipStore(path, mode="r")

@@ -11,7 +11,7 @@ import xarray as xr
 
 from muse import __version__
 from muse.log import logger
-from muse.utils.utils import _open_dataset_file, _replace_atomically, _to_zarr
+from muse.utils.utils import _open_dataset_file, _to_zarr, _write_atomically
 
 __all__ = ["fetch_example_data", "open_example_dataset", "save_example_dataset"]
 
@@ -192,5 +192,5 @@ def save_example_dataset(
         msg = f"Expected a filename ending in .zarr.zip, got {name!r}"
         raise ValueError(msg)
     destination = _tutorial_directory() / name
-    _replace_atomically(destination, lambda staging: writer(dataset, staging))
+    _write_atomically(destination, lambda staging: writer(dataset, staging), overwrite=True)
     return destination
