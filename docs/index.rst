@@ -38,6 +38,7 @@ Use it to build instrument responses, synthesize spectra from solar simulations,
     muse
     installation
     generated/gallery/index
+    instrument_model
     reference/index
     contributing
     design
