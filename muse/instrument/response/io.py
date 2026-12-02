@@ -58,10 +58,18 @@ def save_response(
         ``pressure=1``, ``abundance=1`` and whole ``slit``/``detector_x_pixel`` planes. A value
         larger than its dimension takes the whole dimension.
 
+    Raises
+    ------
+    ValueError
+        If ``response`` is not in the layout `read_response` reads, ``response_file``
+        exists or has an unknown suffix, or ``chunks`` names a dimension ``response`` lacks
+        or a size that is not a positive integer.
+    FileExistsError
+        If another save publishes ``response_file`` first.
+
     Notes
     -----
     Zarr uses Blosc/Zstd level 3 with bit-shuffle, netCDF zlib level 1 with shuffle.
-    On POSIX, ZIP and netCDF files use a hard link to publish the completed file without overwriting another save.
     """
     _validate_response(response, "response")
     response_file = _check_destination(response_file)
@@ -479,6 +487,8 @@ def save_spectral_response(response: xr.Dataset, response_file: str | Path) -> N
     ValueError
         If one of those variables is missing, or the destination exists or has an unknown
         suffix.
+    FileExistsError
+        If another save publishes the destination first.
     """
     missing = [
         name for name in ("spectral_response", "wavelength_grid", "line_wavelength") if name not in response.variables

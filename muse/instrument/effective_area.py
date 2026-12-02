@@ -269,6 +269,8 @@ def save_effective_area(effective_area: xr.Dataset, effective_area_file: str | P
     ValueError
         If the dataset does not have that layout, or the destination exists or has an
         unknown suffix.
+    FileExistsError
+        If another save publishes the destination first.
     """
     validated = _validate_effective_area(effective_area, "effective_area").drop_encoding()
     destination = _check_destination(effective_area_file, what="effective area", argument="effective_area_file")
