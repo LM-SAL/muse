@@ -640,6 +640,8 @@ def sum_lines_per_channel(data: xr.Dataset, *, sum_slits: bool = False) -> xr.Da
     if "line" not in data.dims or "channel" not in data.coords or data.channel.dims != ("line",):
         msg = "data must have a line dimension and a channel coordinate along it"
         raise ValueError(msg)
+    # groupby needs the labels in memory; a dataset opened lazily holds them as dask.
+    data = data.assign_coords(channel=data.channel.compute())
     channels, first_line = np.unique(data.channel.values, return_index=True)
     channels, first_line = channels[np.argsort(first_line)], np.sort(first_line)
     # The first line of each channel gives the coordinates. The sums replace the variables along line: a scalar
