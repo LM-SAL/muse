@@ -14,6 +14,9 @@ from muse.log import logger
 if TYPE_CHECKING:
     import torch
 
+# A fixed device budget per chunk, not the free memory: the chunk size changes float32 sums.
+_CHUNK_BYTES = 4 * 2**30
+
 
 def _resolve_backend(device: "str | torch.device | None" = None, backend: str = "numpy") -> str:
     """
@@ -159,9 +162,13 @@ def torch_einsum_chunks(
     Contract ``vdem`` with ``detector_response`` in float32, a chunk at a time.
 
     Chunks run along the first ``vdem`` axis kept in the output and not shared with the
-    response, each within half of what the device may still allocate. The chunks are
-    sized at the call and read ``vdem`` as they are made, so iterate at once and leave
-    ``vdem`` as it is until the last one.
+    response, each of at least one row and sized from a fixed device budget of 4 GiB, so
+    the same inputs give the same float32 sums whatever memory is free. Only chunks that
+    do not fit next to the response in the free memory of an accelerator, or half of it
+    on MPS, are cut smaller, with a warning that the sums may then differ in their last
+    bits; on the CPU, chunks also keep within half of the free host memory. The chunks
+    are sized at the call and read ``vdem`` as they are made, so iterate at once and
+    leave ``vdem`` as it is until the last one.
 
     Parameters
     ----------
@@ -175,8 +182,8 @@ def torch_einsum_chunks(
         Largest size of a chunk of the product, which is at least one row; by default
         what the memory allows.
     host : `bool`, optional
-        `True` copies each chunk to the host and keeps it within half of the free host
-        memory. By default `False`, for a caller that reduces a chunk where it is made.
+        `True` copies each chunk to the host. By default `False`, for a caller that
+        reduces a chunk where it is made.
 
     Returns
     -------
@@ -189,7 +196,8 @@ def torch_einsum_chunks(
     Raises
     ------
     MemoryError
-        If one row of the product does not fit next to the response on an accelerator.
+        On an accelerator, if one row of the product does not fit next to the response in
+        the free memory, or half of it on MPS.
     RuntimeError
         With ``host``, if MPS returned an all-zero chunk, which it does when memory runs out.
     """
@@ -214,22 +222,35 @@ def torch_einsum_chunks(
     # Twice each float32 operand and output on the device: einsum makes permuted copies.
     device_bytes_per_row = 8 * (vdem_tensor.numel() + size) // n_rows
     host_bytes_per_row = 4 * size // n_rows
-    # The allocator's cached blocks count as allocated: a solve just before would leave no budget.
-    _empty_device_cache(torch_device)
-    rows = [(_available_memory_bytes(torch_device) // 2 - 8 * response_tensor.numel()) // device_bytes_per_row]
-    if host:
-        rows.append(_available_memory_bytes(torch.device("cpu")) // 2 // host_bytes_per_row)
+    rows = [_CHUNK_BYTES // device_bytes_per_row]
     if max_bytes is not None:
-        rows.append(max(1, max_bytes // host_bytes_per_row))
-    rows_per_chunk = int(min(rows))
-    if rows_per_chunk < 1 and torch_device.type == "cpu":
-        rows_per_chunk = 1  # the host pages to disk rather than failing
-    if rows_per_chunk < 1:
+        rows.append(max_bytes // host_bytes_per_row)
+    # No more rows than there are, so a small product is not refused for a budget it does not use.
+    rows_per_chunk = int(min(n_rows, max(1, min(rows))))
+    # The allocator's cached blocks count as allocated: a solve just before would leave too little.
+    _empty_device_cache(torch_device)
+    free = _available_memory_bytes(torch_device)
+    # CUDA may use all of it, as device_bytes_per_row already doubles; MPS shares the host's memory and returns zeros
+    # when it runs out, and the host pages: they keep half spare.
+    margin = 1 if torch_device.type == "cuda" else 2
+    response_bytes = 8 * response_tensor.numel()
+    fits = int((free // margin - response_bytes) // device_bytes_per_row)
+    if fits < 1 and torch_device.type != "cpu":  # the host pages to disk rather than failing
         msg = (
             f"One row of the synthesis ({device_bytes_per_row / 1e9:.2f} GB on {torch_device}) does not fit next to "
-            f"the response ({8 * response_tensor.numel() / 1e9:.1f} GB)"
+            f"the response ({response_bytes / 1e9:.1f} GB) in {'half of ' if margin == 2 else ''}the "
+            f"{free / 1e9:.2f} GB free; free some or use device='cpu'"
         )
         raise MemoryError(msg)
+    if fits < rows_per_chunk:
+        if torch_device.type != "cpu":  # the CPU sums do not change with the chunk size
+            needed = margin * (rows_per_chunk * device_bytes_per_row + response_bytes)
+            logger.warning(
+                f"The synthesis needs {needed / 1e9:.2f} GB on {torch_device} for chunks of {rows_per_chunk} rows and "
+                f"the response, but {free / 1e9:.2f} GB is free: it runs in chunks of {fits} rows, so its float32 "
+                "sums may differ in their last bits from a run with more free memory"
+            )
+        rows_per_chunk = max(1, fits)
     response_tensor = response_tensor.to(torch_device)
 
     def chunks() -> "Iterator[tuple[tuple[slice, ...], torch.Tensor | np.ndarray]]":

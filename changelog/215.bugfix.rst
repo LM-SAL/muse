@@ -1,0 +1,2 @@
+`muse.synthesis.vdem_synthesis` with ``backend="torch"`` now sizes its chunks on a GPU from a fixed 4 GiB budget rather than from the free memory, so a scene gives the same result whatever else uses the device; this changes the sums of scenes larger than one chunk once, by up to about 2e-6 relative.
+With too little free memory for such a chunk it falls back to smaller chunks, with a warning that the result may then differ in its last bits.
