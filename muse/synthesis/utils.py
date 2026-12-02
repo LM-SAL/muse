@@ -649,8 +649,11 @@ def sum_lines_per_channel(data: xr.Dataset, *, sum_slits: bool = False) -> xr.Da
     result = placeholders.isel(line=first_line).swap_dims(line="channel").drop_vars("line")
     for name in summed_names:
         variable = data[name]
-        summed = variable.groupby("channel").sum(skipna=False, keep_attrs=True).sel(channel=channels)
-        result[name] = summed.transpose(*("channel" if dim == "line" else dim for dim in variable.dims))
+        summed = variable.groupby("channel").sum(skipna=False, keep_attrs=True)
+        if sum_slits and "slit" in summed.dims:  # before the next variable's sum, so one per-slit sum is held at a time
+            summed = summed.sum("slit", skipna=False, keep_attrs=True)
+        dims = ("channel" if dim == "line" else dim for dim in variable.dims)
+        result[name] = summed.sel(channel=channels).transpose(*dims, missing_dims="ignore")
     if "line_wavelength" in data.coords and data.line_wavelength.dims == ("line",):
         wavelengths = data.line_wavelength.groupby("channel")
         mixed = (wavelengths.max(skipna=False) != wavelengths.min(skipna=False)).sel(channel=channels)
