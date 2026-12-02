@@ -231,6 +231,10 @@ sphinx_gallery_conf = {
     # ourselves. Keep parallel=1 (serial) on RAM-limited builders like RTD.
     "show_memory": gallery_parallel == 1,
     "parallel": gallery_parallel,
+    # In parallel, examples run in no set order: each writes to a folder of its own and reads the uploaded data.
+    "reset_modules": ("matplotlib", "muse.utils.documentation._own_gallery_output")
+    if gallery_parallel > 1
+    else ("matplotlib",),
 }
 
 
