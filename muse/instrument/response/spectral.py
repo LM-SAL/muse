@@ -124,7 +124,8 @@ def create_spectral_response(
     `xarray.Dataset`
         ``spectral_response`` along temperature, velocity, ``line`` and
         ``wavelength_bin``, with the bin centers in ``wavelength_grid`` and their edges
-        in ``wavelength_bounds``.
+        in ``wavelength_bounds``. ``line_wavelength`` is NaN for the contaminants and for a
+        line summed over transitions at different wavelengths.
     """
     call_inputs = dict(locals())
     main_lines = () if main_lines is None else main_lines

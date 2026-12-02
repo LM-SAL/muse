@@ -22,3 +22,6 @@ jobs:
           persist-credentials: false
       - name: Check that every registry file is on muse-data's main release with its hash
         run: python3 tools/check_example_data.py
+        env:
+          # Read-only; GitHub allows 60 anonymous API calls an hour per address, which runners share.
+          GITHUB_TOKEN: ${{ github.token }}

@@ -1,6 +1,4 @@
-import operator
 from typing import TYPE_CHECKING
-from functools import reduce
 from collections.abc import Sequence
 
 import dask.array as da
@@ -279,7 +277,10 @@ def vdem_synthesis(
             for vdem_values, detector_response in pairs
         )
         # Add in place: sum() would copy the total at each plane.
-        flux = reduce(operator.iadd, fluxes)
+        flux = next(fluxes)
+        for plane_flux in fluxes:
+            flux += plane_flux
+            del plane_flux  # else the previous plane is held while the next is made
     except xr.AlignmentError as err:
         msg = (
             "vdem and response coordinates disagree on a shared dimension; "

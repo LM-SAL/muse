@@ -50,10 +50,10 @@ from muse.variables import DEFAULTS_MUSE
 # The density-grid list, and everything derived from it, carries a ``logD``
 # dimension whose coordinate is ``log10(density)``.
 
-vdem = open_example_dataset("muse_example_vdem.zarr.zip", chunked=True)
+vdem_file = open_example_dataset("muse_example_vdem.zarr.zip", chunked=True)
 density = open_example_dataset("muse_example_vdem_density.zarr.zip", chunked=True)
 # join="exact" refuses a density that is not on the grid of this VDEM.
-vdem = xr.merge([vdem, density], join="exact", compat="no_conflicts", combine_attrs="override")
+vdem = xr.merge([vdem_file, density], join="exact", compat="no_conflicts", combine_attrs="override")
 line_lists = {
     variant: open_example_dataset(f"muse_chianti_line_list_171_FeIX171.073_sun_coronal_2021_chianti{suffix}.zarr.zip")
     for variant, suffix in (("pressure", ""), ("density", "_density"))
@@ -153,7 +153,7 @@ ax.set(xlabel="x [Mm]", ylabel="y [Mm]", title="Fe IX 171.073 flux ratio", aspec
 
 plt.show()
 
-vdem.close()
+vdem_file.close()
 density.close()
 
 # sphinx_gallery_thumbnail_number = -1
