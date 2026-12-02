@@ -54,19 +54,19 @@ _REGISTRY = {
 
 # Published ZIPs share a download location and cache directory.
 _ZARR_HASHES = {
-    "aia_chianti_line_list_94_Fe_sun_coronal_2021_chianti.zarr.zip": "5a04495ad1f04982460bfc2206967b4377a1728b2b1017a1fa93cfc4b8f2f5c4",
-    "eis_chianti_line_list_174_175_FeX_sun_coronal_2021_chianti_density.zarr.zip": "5bc9e262107269af7668135441fa430d90a4f1eac2d5da05eaaafaa58c5f8518",
-    "eis_chianti_line_list_195_FeXII_sun_coronal_2021_chianti.zarr.zip": "98d6ba0116dfc6b321f235df0bc6155b0463c6895ddb4b706ff1949f233ddf73",
-    "muse_chianti_line_list_108_FeXIX108.355_FeXXI108.117_sun_coronal_2021_chianti.zarr.zip": "08238e09c3c845a706749b1486b44198ecda1a56190c2dd167cdf06e8c15fe58",
-    "muse_chianti_line_list_171_FeIX171.073_sun_coronal_2021_chianti.zarr.zip": "4b2f89a886b1a08dba21f07b7d84485ab427573ad32fa41aab02634e6a9beff7",
+    "aia_chianti_line_list_94_Fe_sun_coronal_2021_chianti.zarr.zip": "eff690a1fa0594bd77cd26ce158e626b564e16c043d7c634bc372cb4aba73ae9",
+    "eis_chianti_line_list_174_175_FeX_sun_coronal_2021_chianti_density.zarr.zip": "5d35a205b9d1ab93412dd16a50c77f768b3c7d8a54a0ea81d2f0685f407c9e01",
+    "eis_chianti_line_list_195_FeXII_sun_coronal_2021_chianti.zarr.zip": "1b89be1e10be23a060bbf7a6a6bf55440c177ccee297322838175978657c066f",
+    "muse_chianti_line_list_108_FeXIX108.355_FeXXI108.117_sun_coronal_2021_chianti.zarr.zip": "6f5b1ad8616f98b7fd02e183ac9bad81ce58c878f3a38284e7f952086dd4e849",
+    "muse_chianti_line_list_171_FeIX171.073_sun_coronal_2021_chianti.zarr.zip": "e34df852c7bdb7700d565a2340914273ba5569d43dc79d3cb2247ed561fdab20",
     "muse_chianti_line_list_171_FeIX171.073_sun_coronal_2021_chianti_density.zarr.zip": "9ea6ea97aad8ad53d373d900f201df37686613d0769c7640e7b30d41be427ba4",
-    "muse_chianti_line_list_284_FeXV284.163_sun_coronal_2021_chianti.zarr.zip": "09ef77b406d2517aea0af99815e688b29cb0c592a4c89109527b8f35e1537925",
-    "muse_example_vdem.zarr.zip": "7f6a403f957ac8c13cd08303a24b5bf746495aa0c267d80341fb028a45a5a754",
-    "muse_example_vdem_density.zarr.zip": "6e3f46e2ee737a2bd9d229f3b15ab0cd8d61e4e1a003033f2e9a4287a9e38508",
-    "muse_sg_response_108_FeXIX108.355_FeXXI108.117_sun_coronal_2021_chianti_effarea.zarr.zip": "368d4c954a5c6c84e24a4175bc5c852c535fa715a6af24424a95df879f029917",
-    "muse_sg_response_171_FeIX171.073_sun_coronal_2021_chianti_effarea.zarr.zip": "50acd1f3d88377901c4178754925c672cda20f98c8498d62052c5ecf5288e5bd",
-    "muse_sg_response_284_FeXV284.163_sun_coronal_2021_chianti_effarea.zarr.zip": "71e8a4c12183b726b3f90e0d75b05a6f38c971b08339fbd7063407c55f4f63b2",
-    "muse_synthetic_spectra.zarr.zip": "8702961b5b7a12082f9fc0da54cb20216614150097f49900df95b3eb44b5a778",
+    "muse_chianti_line_list_284_FeXV284.163_sun_coronal_2021_chianti.zarr.zip": "26bcc375783fb2d6c05d2e8b643a3b0e193204a114826d9747b173fc540cf3e3",
+    "muse_example_vdem.zarr.zip": "51415c111b7c4a56580669d1fd103c3edd53083fb51f895b7fa67c00e4e3d795",
+    "muse_example_vdem_density.zarr.zip": "7929bdfb12cbb80c29ed9da6ce6b80f6ec0a4a1e3b43f5dbd4e1b99c76bccfca",
+    "muse_sg_response_108_FeXIX108.355_FeXXI108.117_sun_coronal_2021_chianti_effarea.zarr.zip": "b1c7fdc8785132635780151094419c6fc0dd0dcfc5a67fae7c0ddcdae7a29f7d",
+    "muse_sg_response_171_FeIX171.073_sun_coronal_2021_chianti_effarea.zarr.zip": "e0af11c6d87753413e75e89951b2408d4525d540152ab616f29e15c85fdecdd8",
+    "muse_sg_response_284_FeXV284.163_sun_coronal_2021_chianti_effarea.zarr.zip": "63c3dde63f3fbe8de4a7de62a5980908e3612450c8c3cbfe0e2cd9b3749b19c2",
+    "muse_synthetic_spectra.zarr.zip": "4ed99a1ba9a0bafaca1882709b2baf73ccd4cd98f365b1ef1ed55c9922a1107b",
 }
 _REGISTRY.update(
     {name: (f"{_EXAMPLE_DATA_URL}{name}", f"sha256:{checksum}", "gallery") for name, checksum in _ZARR_HASHES.items()}
