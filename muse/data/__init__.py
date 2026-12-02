@@ -3,6 +3,7 @@ Read and write the example data used by the documentation gallery.
 """
 
 import os
+import shutil
 from pathlib import Path
 from collections.abc import Callable
 
@@ -76,6 +77,22 @@ def _tutorial_directory() -> Path:
     return Path(os.environ.get("MUSE_SYNTHESIS_TUTORIAL_OUTPUT_DIR", "examples/synthesis_tutorial/artifacts"))
 
 
+def _untar_anew(pooch, subdirectory: str) -> Callable:
+    """
+    Pooch's ``Untar`` into ``subdirectory``, which first removes the folder of an
+    archive that was downloaded again.
+    """
+    untar = pooch.Untar(extract_dir=subdirectory)
+
+    def process(fname, action, downloader):
+        if action == "update":
+            # Else the members a changed archive dropped stay beside its own.
+            shutil.rmtree(Path(fname).parent / subdirectory, ignore_errors=True)
+        return untar(fname, action, downloader)
+
+    return process
+
+
 def fetch_example_data(name: str) -> Path:
     """
     Download and cache an example data file of the documentation gallery.
@@ -117,7 +134,7 @@ def fetch_example_data(name: str) -> Path:
             known_hash=known_hash,
             fname=f"{name}.tar.gz",
             path=cache,
-            processor=pooch.Untar(extract_dir=subdirectory),
+            processor=_untar_anew(pooch, subdirectory),
         )
         return cache / subdirectory / name
     return Path(pooch.retrieve(url, known_hash=known_hash, fname=name, path=cache / subdirectory))

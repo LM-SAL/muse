@@ -1,3 +1,4 @@
+import tarfile
 import zipfile
 
 import pytest
@@ -56,3 +57,21 @@ def test_a_release_that_names_no_data_release_imports_but_downloads_nothing(monk
 
     with pytest.raises(ValueError, match="names no muse-data release"):
         fetch_example_data("flare_nature_astro")
+
+
+def test_an_archive_downloaded_again_replaces_its_folder(tmp_path):
+    pooch = pytest.importorskip("pooch")
+
+    def archive(*members):
+        for member in members:
+            (tmp_path / member).write_text(member)
+        with tarfile.open(tmp_path / "flare.tar.gz", "w:gz") as tar:
+            for member in members:
+                tar.add(tmp_path / member, arcname=f"flare/{member}")
+        return str(tmp_path / "flare.tar.gz")
+
+    process = muse.data._untar_anew(pooch, "flare")
+    process(archive("old.txt", "kept.txt"), "download", None)
+    process(archive("kept.txt"), "update", None)
+
+    assert sorted(path.name for path in (tmp_path / "flare" / "flare").iterdir()) == ["kept.txt"]
