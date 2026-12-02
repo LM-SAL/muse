@@ -1,4 +1,5 @@
 import re
+import errno
 from pathlib import Path
 
 import dask
@@ -248,6 +249,40 @@ def test_a_staging_file_still_open_does_not_hide_the_error_of_the_write(tmp_path
 
     assert refused
     assert not list(tmp_path.iterdir())
+
+
+def test_a_save_renames_into_place_on_a_filesystem_without_hard_links(tmp_path, monkeypatch) -> None:
+    def no_hard_links(*_args):
+        raise OSError(errno.EPERM, "Operation not permitted")
+
+    monkeypatch.setattr(Path, "hardlink_to", no_hard_links)
+    path = tmp_path / "out.nc"
+    _write_atomically(path, lambda staging: staging.write_text("first"))
+    with pytest.raises(FileExistsError):
+        _write_atomically(path, lambda staging: staging.write_text("second"))
+
+    assert path.read_text() == "first"
+    assert list(tmp_path.iterdir()) == [path]
+
+
+def test_a_store_published_during_the_rename_is_kept(tmp_path, monkeypatch) -> None:
+    path = tmp_path / "out.zarr"
+    rename = Path.rename
+
+    def write(staging, text="second"):
+        staging.mkdir()
+        (staging / "zarr.json").write_text(text)
+
+    def published_first(staging, target):
+        write(path, "first")
+        return rename(staging, target)
+
+    monkeypatch.setattr(Path, "rename", published_first)
+    with pytest.raises(FileExistsError):
+        _write_atomically(path, write)
+
+    assert (path / "zarr.json").read_text() == "first"
+    assert list(tmp_path.iterdir()) == [path]
 
 
 def test_a_descending_unsigned_axis_is_not_increasing() -> None:
