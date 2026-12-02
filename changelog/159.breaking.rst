@@ -1,1 +1,1 @@
-``nonthermal_velocity`` of ``create_spectral_response`` is the 1/e (most probable) velocity of the EIS and IRIS literature, which gives a width smaller by sqrt(2): multiply a former value by sqrt(2) to keep its width.
+``nonthermal_velocity`` of ``create_spectral_response`` is now the 1/e (most probable) velocity of the EIS and IRIS literature, so the same value adds a nonthermal width smaller by sqrt(2) than in muse 0.3: multiply a former value by sqrt(2) to keep its lines' widths.

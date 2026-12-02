@@ -1,1 +1,0 @@
-``map_response_to_sg_detector`` needs about a third of its former peak memory for a response held in memory.

@@ -1,1 +1,0 @@
-A keyword input given as a mapping, such as the default ``coordinate_methods`` of ``align_response_and_vdem``, is stored as one text attribute instead of logging "Not storing keyword input" twice on every call.

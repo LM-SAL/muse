@@ -1,1 +1,0 @@
-``read_response`` with ``chunked=False`` opens a zarr store without dask, as it already did a netCDF file.

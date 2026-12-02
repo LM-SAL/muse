@@ -1,1 +1,1 @@
-Added ``save_spectral_response`` and ``read_spectral_response`` for responses in wavelength space. ``save_response`` and the other savers write a zarr store as one zip file when the path ends in ``.zip``, such as ``.zarr.zip``, and the readers open it.
+``save_response``, ``save_spectral_response`` and ``save_effective_area`` write a zarr store as one zip file when the path ends in ``.zip``, such as ``.zarr.zip``, and the matching readers open it.
