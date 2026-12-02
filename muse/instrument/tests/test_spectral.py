@@ -176,6 +176,10 @@ def test_an_effective_area_dataset_counts_as_its_curve():
     from_dataset = _build_spectral_response(line_list, effective_area=dataset, bin_method="center")
     from_curve = _build_spectral_response(line_list, effective_area=curve, bin_method="center")
     # The area dataset contributes its history. Its scalar channel stays off the response.
+    assert [entry.split("(")[0] for entry in from_dataset.attrs["history"]] == [
+        "create_effective_area",
+        "create_spectral_response",
+    ]
     xr.testing.assert_identical(from_dataset.drop_attrs(deep=False), from_curve.drop_attrs(deep=False))
 
 

@@ -120,8 +120,9 @@ TWO_CM2 = xr.DataArray(2.0, attrs={"units": "cm2"})
 def test_continuum_resolves_an_area_peak_between_its_wavelengths():
     continuum = _flat_continuum(np.array([170.0, 172.0]))
     area = fake_effective_area([0.0, 1.0, 0.0], [170.0, 171.0, 172.0])
-    response = create_continuum_response(continuum, [170, 171, 172] * u.AA, effective_area=area)
-    np.testing.assert_allclose(response.spectral_response.values.ravel(), [0.5, 0.5])
+    # One bin over the peak: sampling only its ends gives 0, only its center 1.
+    response = create_continuum_response(continuum, [170, 172] * u.AA, effective_area=area)
+    np.testing.assert_allclose(response.spectral_response.values.ravel(), [0.5])
 
 
 def test_continuum_response_keeps_the_flux_at_the_ends_of_the_continuum():
