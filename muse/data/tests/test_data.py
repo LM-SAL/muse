@@ -3,7 +3,7 @@ import zipfile
 import pytest
 import xarray as xr
 
-from muse.data import fetch_example_data, open_example_dataset, save_example_dataset
+from muse.data import _data_release, fetch_example_data, open_example_dataset, save_example_dataset
 
 
 def test_unknown_name_raises():
@@ -13,10 +13,20 @@ def test_unknown_name_raises():
 
 def test_local_tutorial_output_wins(tmp_path, monkeypatch):
     monkeypatch.setenv("MUSE_SYNTHESIS_TUTORIAL_OUTPUT_DIR", str(tmp_path))
-    local_path = tmp_path / "muse_synthetic_spectra.nc"
+    local_path = tmp_path / "muse_synthetic_spectra.zarr.zip"
     local_path.touch()
 
-    assert fetch_example_data("muse_synthetic_spectra.nc") == local_path
+    assert fetch_example_data("muse_synthetic_spectra.zarr.zip") == local_path
+
+
+@pytest.mark.parametrize(("version", "release"), [("0.4.2.dev12+g1a2b3c4", "main"), ("0.4.1", "v0.4.0")])
+def test_a_development_version_reads_main_and_a_release_the_frozen_data(version, release):
+    assert _data_release(version, "v0.4.0") == release
+
+
+def test_a_release_that_names_no_data_release_is_refused():
+    with pytest.raises(ValueError, match="names no muse-data release"):
+        _data_release("0.4.0", None)
 
 
 def test_gallery_zip_round_trip(tmp_path, monkeypatch):

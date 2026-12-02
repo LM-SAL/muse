@@ -1,0 +1,24 @@
+# Check a change to the example-data registry against muse-data, which pre-commit.ci cannot reach.
+name: Example data
+
+on:
+  pull_request:
+    paths:
+      - "muse/data/__init__.py"
+      - "tools/check_example_data.py"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  registry:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check that every registry file is on muse-data's main release with its hash
+        run: python3 tools/check_example_data.py
