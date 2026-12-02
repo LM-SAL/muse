@@ -1,2 +1,0 @@
-Continuum responses preserve effective-area peaks between wavelength samples. CI responses can use a single bounded wavelength bin, and SG blends of distinct lines report a NaN rest wavelength.
-When saves overlap, the first completed response is kept and the other save raises ``FileExistsError``.
