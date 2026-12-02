@@ -294,9 +294,6 @@ def map_response_to_ci_detector(response: xr.Dataset, *, channel: u.Quantity) ->
     )
     line_wavelength = np.asarray(line_wavelength)
     channel_value = _channel_as_angstrom(channel, None, "ci")
-    if wavelength_grid.size < 2:
-        msg = "response.wavelength_grid must contain at least two points for integration"
-        raise ValueError(msg)
 
     spectral_response = response.spectral_response.assign_coords(wavelength_grid=wavelength_grid)
     if "wavelength_bounds" in response.coords:
@@ -310,6 +307,9 @@ def map_response_to_ci_detector(response: xr.Dataset, *, channel: u.Quantity) ->
         width = bounds.isel(bound=1) - bounds.isel(bound=0)
         mapped = (spectral_response * width).sum("wavelength_bin")
     else:
+        if wavelength_grid.size < 2:
+            msg = "response.wavelength_grid must contain at least two points for integration without wavelength_bounds"
+            raise ValueError(msg)
         mapped = spectral_response.integrate("wavelength_grid")
     mapped.attrs = {**response.spectral_response.attrs, "units": str(response_unit * u.AA)}
 

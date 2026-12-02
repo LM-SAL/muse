@@ -1,1 +1,1 @@
-`muse.instrument.create_spectral_response` is many times faster for long line lists and shows no progress bar, so tqdm is no longer a dependency. Its values are the same, except that a line summed over transitions at different wavelengths, which only a hand-made line list has, gets a NaN ``line_wavelength``.
+`muse.instrument.create_spectral_response` is faster for long line lists and no longer displays a progress bar. A line that combines transitions at different wavelengths has a NaN ``line_wavelength``.

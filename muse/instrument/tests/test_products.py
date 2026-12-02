@@ -249,9 +249,8 @@ def test_contaminant_products(sg_products):
 
     assert list(detector_response.line.values) == ["171 contaminants"]
     assert detector_response.attrs["number_of_lines"] == 3
-    # referenced to the channel's main line on the detector, to the brightest contaminant in the cube
-    np.testing.assert_allclose(detector_response.line_wavelength.values, [171.073])
-    assert cube.line_wavelength.values[0] in (174.5, 165.0, 180.0, 155.0, 188.0)
+    assert np.isnan(detector_response.line_wavelength.item())
+    assert np.isnan(cube.line_wavelength.item())
     assert float(detector_response.detector_response.max()) > 0
     assert "effective_area" in cube.data_vars
 

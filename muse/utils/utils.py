@@ -2,6 +2,7 @@
 Functions shared across the muse package.
 """
 
+import os
 import re
 import time
 import uuid
@@ -406,19 +407,28 @@ def update_attrs(
     ds.attrs.update(attrs)
 
 
-def _replace_atomically(path: Path, write: Callable[[Path], None]) -> None:
+def _write_atomically(path: Path, write: Callable[[Path], None], *, overwrite: bool = False) -> None:
     """
-    Call ``write`` on a staging path beside ``path`` and rename the result into place: a
-    reader never finds a half-written file, and a failed write leaves nothing behind.
+    Publish a completed file or Zarr directory from a staging path beside ``path``.
     """
     path.parent.mkdir(parents=True, exist_ok=True)
     # Not named after path, whose name may already be near the 255-character limit; the suffix picks the writer.
     staging = path.with_name(f".{uuid.uuid4().hex}{path.suffix}")
     try:
         write(staging)
-        staging.replace(path)
+        if overwrite:
+            staging.replace(path)
+        elif os.name == "nt" or staging.is_dir():
+            # Rename refuses existing paths on Windows and populated Zarr stores on POSIX.
+            if path.exists():
+                msg = f"Refusing to overwrite existing destination: {path}"
+                raise FileExistsError(msg)
+            staging.rename(path)
+        else:
+            # Creating a hard link publishes the file only if the destination is still free.
+            path.hardlink_to(staging)
+            staging.unlink()
     finally:
-        # Still there only if the write or the rename failed.
         _remove(staging)
 
 
