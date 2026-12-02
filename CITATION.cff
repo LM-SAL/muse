@@ -1,0 +1,63 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+type: software
+title: "muse"
+abstract: "muse is a Python package for the Multi-slit Solar Explorer (MUSE) mission: it builds instrument responses, synthesizes spectra from solar simulations and analyzes synthetic observations."
+authors:
+  - given-names: Nabil
+    family-names: Freij
+    affiliation: "SETI Institute; Lockheed Martin Solar & Astrophysics Laboratory"
+    orcid: "https://orcid.org/0000-0002-6253-082X"
+  - given-names: Juan
+    family-names: Martínez-Sykora
+    affiliation: "SETI Institute; Lockheed Martin Solar & Astrophysics Laboratory"
+    orcid: "https://orcid.org/0000-0002-0333-5717"
+  - given-names: Martin
+    family-names: Wiesmann
+    affiliation: "Institute of Theoretical Astrophysics, University of Oslo"
+  - given-names: Carlos José
+    family-names: Díaz Baso
+    affiliation: "Institute of Theoretical Astrophysics, University of Oslo"
+    orcid: "https://orcid.org/0000-0001-9239-9482"
+  - given-names: Vishal
+    family-names: Upendran
+    affiliation: "SETI Institute; Lockheed Martin Solar & Astrophysics Laboratory"
+    orcid: "https://orcid.org/0000-0002-9253-6093"
+  - given-names: Jacob Douglas
+    family-names: Parker
+    affiliation: "Montana State University"
+    orcid: "https://orcid.org/0000-0001-8732-8284"
+  - given-names: Stein
+    family-names: Haugan
+    affiliation: "Institute of Theoretical Astrophysics, University of Oslo"
+    orcid: "https://orcid.org/0000-0001-9648-7260"
+  - given-names: Kyuhyoun
+    family-names: Cho
+    affiliation: "SETI Institute; Lockheed Martin Solar & Astrophysics Laboratory"
+    orcid: "https://orcid.org/0000-0001-7460-725X"
+  - given-names: Souvik
+    family-names: Bose
+    affiliation: "Institute of Theoretical Astrophysics, University of Oslo"
+    orcid: "https://orcid.org/0000-0002-2180-1013"
+  - given-names: Gabriele
+    family-names: Cozzo
+    affiliation: "Harvard–Smithsonian Center for Astrophysics"
+    orcid: "https://orcid.org/0009-0005-4545-1010"
+  - given-names: Viggo
+    family-names: Hansteen
+    affiliation: "SETI Institute; Lockheed Martin Solar & Astrophysics Laboratory"
+    orcid: "https://orcid.org/0000-0003-0975-6659"
+  - given-names: Edoardo
+    family-names: Alaimo
+    affiliation: "Dipartimento di Fisica & Chimica, Università di Palermo"
+    orcid: "https://orcid.org/0000-0002-9346-1732"
+  - given-names: Randolf
+    family-names: Klein
+    affiliation: "Lockheed Martin Solar & Astrophysics Laboratory"
+    orcid: "https://orcid.org/0000-0002-7187-9126"
+  - name: "MUSE Instrument Team"
+  - name: "MUSE Science Management Team"
+repository-code: "https://github.com/LM-SAL/muse"
+url: "https://muse.readthedocs.io"
+license: BSD-3-Clause
+doi: 10.5281/zenodo.22647387

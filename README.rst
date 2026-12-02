@@ -10,7 +10,8 @@ muse
 .. |DOI| image:: https://zenodo.org/badge/1168788621.svg
    :target: https://doi.org/10.5281/zenodo.22647387
 
-``muse`` is a library for reading, writing, and analyzing data from the Multi-slit Solar Explorer (MUSE) mission.
+``muse`` is an open-source Python package for the Multi-slit Solar Explorer (MUSE) mission.
+Use it to build instrument responses, synthesize spectra from solar simulations, and analyze synthetic observations.
 
 `To learn more about MUSE, please visit the MUSE website <https://muse.lmsal.com>`__.
 
@@ -29,6 +30,7 @@ When writing a paper about MUSE, please include the following statement in the a
    MUSE benefits from international contributions supported by the Norwegian Space Agency (NOSA), the Italian Space Agency (ASI), the German Space Agency at DLR, and from the Max Planck Institute for Solar System Research (MPS).
 
 When writing a paper which uses the ``muse`` library, for now, please cite |DOI|, in future we hope to have a JOSS paper.
+The "Cite this repository" button on `GitHub <https://github.com/LM-SAL/muse>`__ gives the full citation, taken from ``CITATION.cff``.
 
 Usage of Generative AI
 ----------------------
