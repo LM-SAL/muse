@@ -102,13 +102,13 @@ def fetch_example_data(name: str) -> Path:
     if name not in _REGISTRY:
         msg = f"{name!r} is not a known example data file, expected one of: {sorted(_REGISTRY)}"
         raise ValueError(msg)
+    url, known_hash, subdirectory = _REGISTRY[name]
+    url = url.format(release=_data_release(__version__, _DATA_RELEASE))
     try:
         import pooch  # noqa: PLC0415
     except ImportError:
         msg = "pooch is required to download the example data, install it with `pip install pooch`"
         raise ImportError(msg) from None
-    url, known_hash, subdirectory = _REGISTRY[name]
-    url = url.format(release=_data_release(__version__, _DATA_RELEASE))
     cache = Path(pooch.os_cache("muse"))
     if url.endswith(".tar.gz"):
         # Directories, such as zarr stores, are published as tarballs; retrieve extracts once.
