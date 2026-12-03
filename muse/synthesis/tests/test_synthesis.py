@@ -95,10 +95,34 @@ def test_vdem_synthesis_contracts_values() -> None:
 
 
 def test_vdem_synthesis_rejects_misaligned_contraction_coordinates(response, raster) -> None:
-    response = response.assign_coords(logT=response.logT.values + 1e-9)
+    response = response.assign_coords(logT=response.logT.copy(data=response.logT.values + 1e-9))
 
     with pytest.raises(ValueError, match="align_response_and_vdem"):
         vdem_synthesis(raster, response)
+
+
+def test_vdem_synthesis_compares_the_shared_axes_in_one_unit() -> None:
+    raster, response = _coordless_inputs()
+    raster = raster.assign_coords(
+        logT=("logT", [6.0, 7.0], {"units": "dex(K)"}),
+        doppler_velocity=("doppler_velocity", [0.0, 100.0], {"units": "km/s"}),
+    )
+    sum_over = ("logT", "doppler_velocity")
+    matched = response.assign_coords(raster.coords)
+    expected = vdem_synthesis(raster, matched, sum_over=sum_over)
+
+    same_grids = response.assign_coords(
+        logT=("logT", [1e6, 1e7], {"units": "K"}), doppler_velocity=("doppler_velocity", [0.0, 1e5], {"units": "m/s"})
+    )
+    np.testing.assert_array_equal(vdem_synthesis(raster, same_grids, sum_over=sum_over).flux, expected.flux)
+    with pytest.raises(ValueError, match="align_response_and_vdem"):
+        vdem_synthesis(
+            raster,
+            same_grids.assign_coords(doppler_velocity=("doppler_velocity", [0.0, 100.0], {"units": "m/s"})),
+            sum_over=sum_over,
+        )
+    with pytest.raises(ValueError, match=r"response\.doppler_velocity must define units"):
+        vdem_synthesis(raster, matched.assign_coords(doppler_velocity=[0.0, 100.0]), sum_over=sum_over)
 
 
 def test_vdem_synthesis_rejects_one_sided_index_coordinates(response, raster) -> None:
