@@ -45,14 +45,19 @@ def _spacing_matches(coord: xr.DataArray, to_arcsec: float, pixel_arcsec: float)
     return bool(np.abs(values - grid).max() <= _axis_roundoff(values[0], values[-1]))
 
 
-def _resample_weights(coord_values: np.ndarray, n_pixels: int, samples_per_pixel: int) -> np.ndarray:
+def _resample_weights(coord_values: np.ndarray, pixel: float, n_pixels: int, samples_per_pixel: int) -> np.ndarray:
     """
-    Matrix mapping samples at ``coord_values`` onto ``n_pixels`` output pixels.
+    Matrix mapping samples at ``coord_values`` onto ``n_pixels`` output pixels of size
+    ``pixel``, pixel ``k`` centred at ``coord_values[0] + k * pixel``.
 
-    Row ``i`` linearly interpolates the input onto ``samples_per_pixel`` evenly spaced
-    points in pixel ``i`` and averages them.
+    Row ``k`` linearly interpolates the input at the middles of ``samples_per_pixel``
+    equal parts of pixel ``k`` and averages them. Row 0 takes the first sample.
     """
-    fine = np.linspace(coord_values[0], coord_values[-1], n_pixels * samples_per_pixel)
+    centres = coord_values[0] + np.arange(n_pixels) * pixel
+    fine = centres[:, np.newaxis] + ((np.arange(samples_per_pixel) + 0.5) / samples_per_pixel - 0.5) * pixel
+    # Pixel 0 reaches half a pixel past the input: its centre's value, a linear field's mean, needs no extrapolation.
+    fine[0] = centres[0]
+    fine = fine.ravel()
     right = np.clip(np.searchsorted(coord_values, fine, side="right"), 1, coord_values.size - 1)
     left = right - 1
     fraction = (fine - coord_values[left]) / (coord_values[right] - coord_values[left])
@@ -80,8 +85,8 @@ def _resample_axis_to_pixel(ds: xr.Dataset, axis: str, pixel_arcsec: float, over
     if not np.all(np.diff(coord.values) > 0):
         msg = f"{axis} coordinate must be strictly monotonically increasing to resample onto the MUSE pixel grid"
         raise ValueError(msg)
-    to_cm = _coord_conversion_factor(ds, axis, u.cm)
-    span_pixels = (coord[-1].data - coord[0].data) * to_cm / (_CM_PER_ARCSEC_AT_1_AU * pixel_arcsec)
+    pixel = pixel_arcsec / _coord_conversion_factor(ds, axis, u.arcsec)
+    span_pixels = (coord[-1].data - coord[0].data) / pixel
     n_pixels = int(np.round(span_pixels))
     if n_pixels > coord.size:
         samples_per_pixel = 1
@@ -91,7 +96,7 @@ def _resample_axis_to_pixel(ds: xr.Dataset, axis: str, pixel_arcsec: float, over
         # oversampling=0 still needs one sample per pixel: interpolate straight onto the pixels.
         samples_per_pixel = max(1, int(coord.size / n_pixels * oversampling))
     # No coords on the weights array: alignment must be by dimension only.
-    weights = xr.DataArray(_resample_weights(coord.values, n_pixels, samples_per_pixel), dims=("_center", axis))
+    weights = xr.DataArray(_resample_weights(coord.values, pixel, n_pixels, samples_per_pixel), dims=("_center", axis))
 
     def apply_weights(block: np.ndarray, weight_block: np.ndarray, dtype=None) -> np.ndarray:
         return (block @ weight_block.T).astype(dtype)
@@ -218,7 +223,8 @@ def match_fov(
     returned unchanged when it needs no rotation, crop or extension. When one axis has a
     single point, the resolution is decided on the other alone; a size-1 axis is never
     resampled. Resampling interpolates up, averages down by an integer factor, or
-    oversamples and averages, before the crop or extension.
+    oversamples and averages, before the crop or extension. It centres pixel ``k`` ``k``
+    pixels from the input's first sample, whose value the first pixel takes.
     """
     if extent not in ("extend", "crop", "keep"):
         msg = f"Unsupported extent {extent!r}; use 'extend', 'crop', or 'keep'"
