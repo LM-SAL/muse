@@ -164,11 +164,10 @@ def torch_einsum_chunks(
     Chunks run along the first ``vdem`` axis kept in the output and not shared with the
     response, each of at least one row and sized from a fixed device budget of 4 GiB, so
     the same inputs give the same float32 sums whatever memory is free. Only chunks that
-    do not fit next to the response in the free memory of an accelerator, or half of it
-    on MPS, are cut smaller, with a warning that the sums may then differ in their last
-    bits; on the CPU, chunks also keep within half of the free host memory. The chunks
-    are sized at the call and read ``vdem`` as they are made, so iterate at once and
-    leave ``vdem`` as it is until the last one.
+    do not fit next to the response in the free memory of CUDA, or half of it on MPS and
+    the CPU, are cut smaller, down to one row, with a warning that the sums may then
+    differ in their last bits. The chunks are sized at the call and read ``vdem`` as they
+    are made, so iterate at once and leave ``vdem`` as it is until the last one.
 
     Parameters
     ----------
@@ -243,13 +242,12 @@ def torch_einsum_chunks(
         )
         raise MemoryError(msg)
     if fits < rows_per_chunk:
-        if torch_device.type != "cpu":  # the CPU sums do not change with the chunk size
-            needed = margin * (rows_per_chunk * device_bytes_per_row + response_bytes)
-            logger.warning(
-                f"The synthesis needs {needed / 1e9:.2f} GB on {torch_device} for chunks of {rows_per_chunk} rows and "
-                f"the response, but {free / 1e9:.2f} GB is free: it runs in chunks of {fits} rows, so its float32 "
-                "sums may differ in their last bits from a run with more free memory"
-            )
+        needed = margin * (rows_per_chunk * device_bytes_per_row + response_bytes)
+        logger.warning(
+            f"The synthesis needs {needed / 1e9:.2f} GB on {torch_device} for chunks of {rows_per_chunk} rows and "
+            f"the response, but {free / 1e9:.2f} GB is free: it runs in chunks of {max(1, fits)} rows, so its float32 "
+            "sums may differ in their last bits from a run with more free memory"
+        )
         rows_per_chunk = max(1, fits)
     response_tensor = response_tensor.to(torch_device)
 

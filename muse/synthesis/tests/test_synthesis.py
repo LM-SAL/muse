@@ -195,20 +195,20 @@ def test_torch_einsum_chunks_do_not_follow_the_free_memory(device, monkeypatch, 
 
 def test_torch_einsum_chunks_on_the_cpu_keep_within_half_the_free_host_memory(monkeypatch, caplog) -> None:
     """
-    Silently, as the CPU sums do not change with the chunk size, and a row at a time
+    With a warning, as the CPU sums change with the chunk size too, and a row at a time
     with no memory free, as the host pages rather than failing.
     """
     pytest.importorskip("torch")
     rng = np.random.default_rng(0)
     vdem, detector_response = rng.random((3, 4, 5)), rng.random((2, 3, 4, 6))
-    cuts = []
     # Five rows of 192 bytes and a response of 1152 bytes: two rows, and none.
-    for free in (2 * (2 * 192 + 1152), 1):
+    for free, starts, rows in ((2 * (2 * 192 + 1152), [0, 2, 4], 2), (1, [0, 1, 2, 3, 4], 1)):
         monkeypatch.setattr(_backends, "_available_memory_bytes", lambda _device, free=free: free)
+        caplog.clear()
         _, chunks = _backends.torch_einsum_chunks(vdem, detector_response, [0, 1, 2], [3, 0, 1, 4], [2, 3, 4])
-        cuts.append([index[0].start for index, _ in chunks])
-    assert cuts == [[0, 2, 4], [0, 1, 2, 3, 4]]
-    assert "may differ" not in caplog.text
+        assert [index[0].start for index, _ in chunks] == starts
+        assert [record.levelname for record in caplog.records if "may differ" in record.getMessage()] == ["WARNING"]
+        assert f"it runs in chunks of {rows} rows" in caplog.text
 
 
 def test_torch_einsum_gives_an_empty_product_for_a_vdem_without_rows() -> None:
