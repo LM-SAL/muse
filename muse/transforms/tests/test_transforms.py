@@ -90,6 +90,15 @@ def test_match_fov_does_not_return_input_when_only_one_axis_qualifies(vdem) -> N
     assert match_fov(source) is not source
 
 
+def test_match_fov_keeps_an_axis_on_the_grid_when_the_other_is_resampled(vdem) -> None:
+    source = vdem.assign_coords(y=vdem.y * 3.0)
+
+    out = match_fov(source, extent="keep")
+
+    # Row 0 takes the first sample, so x must come back sample for sample.
+    np.testing.assert_array_equal(out.vdem.isel(y=0).values, source.vdem.isel(y=0).values)
+
+
 def test_match_fov_does_not_return_a_single_pixel_input_as_is(vdem) -> None:
     # No spacing can be measured on a single pixel, so it is not returned as it is.
     single_pixel = vdem.isel(x=[0], y=[0])

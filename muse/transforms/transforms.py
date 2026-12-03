@@ -221,8 +221,8 @@ def match_fov(
     -----
     An input whose measurable axes already have the pixel spacing is not resampled, and is
     returned unchanged when it needs no rotation, crop or extension. When one axis has a
-    single point, the resolution is decided on the other alone; a size-1 axis is never
-    resampled. Resampling interpolates up, averages down by an integer factor, or
+    single point, the resolution is decided on the other alone; a size-1 axis, or one
+    with the pixel spacing, is never resampled. Resampling interpolates up, averages down by an integer factor, or
     oversamples and averages, before the crop or extension. It centres pixel ``k`` ``k``
     pixels from the input's first sample, whose value the first pixel takes.
     """
@@ -270,8 +270,11 @@ def match_fov(
     matched = vdem.copy()
 
     if not resolution_matches:
-        matched = _resample_axis_to_pixel(matched, "x", pixel_width.value, oversampling)
-        matched = _resample_axis_to_pixel(matched, "y", pixel_height.value, oversampling)
+        # Only axes off the grid: an axis on it would be smoothed and lose its last sample.
+        if not x_spacing_matches:
+            matched = _resample_axis_to_pixel(matched, "x", pixel_width.value, oversampling)
+        if not y_spacing_matches:
+            matched = _resample_axis_to_pixel(matched, "y", pixel_height.value, oversampling)
         # The resampling moves its axis last; restore the order so plots keep their orientation.
         matched = matched.assign({name: matched[name].transpose(*vdem[name].dims) for name in vdem.data_vars})
 
