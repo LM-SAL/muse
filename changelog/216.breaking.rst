@@ -1,0 +1,1 @@
+`muse.synthesis.vdem_synthesis` requires units on the ``logT`` and ``doppler_velocity`` coordinates that both the VDEM and the response index, and compares the response's axes with the VDEM's in the VDEM's units, where it compared their numbers. A hand-built VDEM or response without these units now raises `ValueError`; give them units convertible to dex(K) and km/s.
