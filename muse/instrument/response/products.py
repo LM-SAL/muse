@@ -26,7 +26,12 @@ from muse.instrument.atomic.cache import (
     load_or_create_line_list,
 )
 from muse.instrument.atomic.continuum import _centers_to_edges
-from muse.instrument.atomic.linelist import boost_transitions, rank_line_list, select_transitions
+from muse.instrument.atomic.linelist import (
+    _validate_wavelength_range,
+    boost_transitions,
+    rank_line_list,
+    select_transitions,
+)
 from muse.instrument.effective_area import (
     _DETECTOR_ATTRS,
     effective_area_wavelength_range,
@@ -518,15 +523,13 @@ def generate_ci_responses(
         load_line_list = _line_list_loader(
             run,
             needed_range,
-            wavelength_range=line_list_wavelength_range,
+            # CI can include lines shifted in from outside this channel's area.
+            wavelength_range=_or_default(line_list_wavelength_range, needed_range),
             line_list_file=line_list_file,
             backend=line_list_backend,
             transition_boosts=transition_boosts,
             transition_selection=transition_selection,
         )
-        if line_list_file is None and line_list_wavelength_range is None:
-            # The default follows the files; a cube may take lines off its curve, an SG product only its waveband's.
-            run._shaping["line_list_wavelength_range"] = needed_range
         load_continuum = _continuum_loader(run, continuum_backend)
         doppler_velocity = _or_default(doppler_velocity, _DOPPLER_VELOCITY)
 
@@ -614,12 +617,8 @@ class _Run:
         self._shaping = {
             **settings,
             **{name: call_inputs[name] for name in _SHAPING_INPUTS if name in call_inputs},
-            # Without a file, the range selects the lines of the cache.
-            **(
-                {"line_list_wavelength_range": call_inputs.get("line_list_wavelength_range")}
-                if self._line_list_file is None
-                else {}
-            ),
+            # Continuum products take no line list; _line_list_loader sets the range of line products.
+            **({"line_list_wavelength_range": None} if self._line_list_file is None else {}),
         }
         self._paths = {}
         self._done = {}
@@ -832,10 +831,15 @@ def _write_sg_products(
         return
     contaminants = (
         photon_response(ranked, main_lines=None, include_contaminants=True)
-        .assign_coords(line=[f"{_channel(area)} contaminants"])
+        .assign_coords(
+            line=[f"{_channel(area)} contaminants"],
+            line_wavelength=("line", [float(ranked.wavelength[0])], _ANGSTROM),
+        )
         .assign_attrs(number_of_lines=ranked.sizes["transition"])
     )
-    on_detector = map_response_to_sg_detector(contaminants, channel=channel, instrument_defaults=instrument_defaults)
+    # At the first main line, not the brightest contaminant, so that a reader derives one geometry per channel.
+    at_main_line = contaminants.assign_coords(line_wavelength=("line", [float(main.line_wavelength[0])], _ANGSTROM))
+    on_detector = map_response_to_sg_detector(at_main_line, channel=channel, instrument_defaults=instrument_defaults)
     write(contaminants, on_detector, "contaminants")
 
 
@@ -919,14 +923,22 @@ def _line_list_loader(
     if line_list_file is not None and len(run.abundances) != 1:
         msg = "line_list_file holds the line list of one abundance; pass that one name in abundances"
         raise ValueError(msg)
-    if wavelength_range is None:
-        wavelength_range = needed_range
-    elif wavelength_range.shape != (2,):
-        msg = f"line_list_wavelength_range must hold a lower and an upper wavelength, got {wavelength_range}"
-        raise ValueError(msg)
-    elif wavelength_range[0] > needed_range[0] or wavelength_range[1] < needed_range[1]:
+    try:
+        needed = _validate_wavelength_range(needed_range)
+    except ValueError as error:
+        msg = f"the effective areas give no wavelength range to take lines from, {needed_range}: {error}"
+        raise ValueError(msg) from error
+    try:
+        bounds = needed if wavelength_range is None else _validate_wavelength_range(wavelength_range)
+    except ValueError as error:
+        msg = f"line_list_wavelength_range {wavelength_range}: {error}"
+        raise ValueError(msg) from error
+    if bounds[0] > needed[0] or bounds[1] < needed[1]:
         msg = f"line_list_wavelength_range {wavelength_range} does not cover what the products need, {needed_range}"
         raise ValueError(msg)
+    if line_list_file is None:
+        # None for an SG default, set by its area's waveband; else the range in Angstrom, whatever unit it came in.
+        run._shaping["line_list_wavelength_range"] = None if wavelength_range is None else u.Quantity(bounds, u.AA)
     transition_selection = list(transition_selection or [])
     # Before a line list is created; checked again where a transition is matched.
     for transition in (*(transition_boosts or {}), *transition_selection):
@@ -940,7 +952,10 @@ def _line_list_loader(
     def load(abundance: str) -> xr.Dataset:
         if line_list_file is None:
             line_list = run.cached(
-                load_or_create_line_list, abundance=abundance, wavelength_range=wavelength_range, backend=backend
+                load_or_create_line_list,
+                abundance=abundance,
+                wavelength_range=u.Quantity(bounds, u.AA),
+                backend=backend,
             )
         else:
             with _open_dataset_file(Path(line_list_file)) as opened:

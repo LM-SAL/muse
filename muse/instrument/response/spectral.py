@@ -572,8 +572,7 @@ def create_continuum_response(
     ----------
     continuum : `xarray.Dataset`
         From `muse.instrument.create_chianti_continuum` or
-        `muse.instrument.create_fiasco_continuum`, on a grid fine enough to resolve the
-        effective area.
+        `muse.instrument.create_fiasco_continuum`.
     wavelength_edges : `astropy.units.Quantity`
         Strictly increasing bin edges, one more than the number of bins.
     effective_area : `xarray.DataArray` or `xarray.Dataset`

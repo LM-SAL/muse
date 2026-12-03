@@ -3,7 +3,9 @@ Read and write the example data used by the documentation gallery.
 """
 
 import os
-import shutil
+import uuid
+import tarfile
+import contextlib
 from pathlib import Path
 from collections.abc import Callable
 
@@ -11,7 +13,7 @@ import xarray as xr
 
 from muse import __version__
 from muse.log import logger
-from muse.utils.utils import _open_dataset_file, _to_zarr, _write_atomically
+from muse.utils.utils import _open_dataset_file, _remove, _to_zarr, _write_atomically
 
 __all__ = ["fetch_example_data", "open_example_dataset", "save_example_dataset"]
 
@@ -66,7 +68,7 @@ _ZARR_HASHES = {
     "muse_sg_response_108_FeXIX108.355_FeXXI108.117_sun_coronal_2021_chianti_effarea.zarr.zip": "dc054e46e2fbab3aad518002a3f082f9d1985f4c2fff88ac2658c6075992b2d4",
     "muse_sg_response_171_FeIX171.073_sun_coronal_2021_chianti_effarea.zarr.zip": "3bfb7995d259141836b8f0ea99b35fd3d70214345980e28bf7d8af77cd3f5f61",
     "muse_sg_response_284_FeXV284.163_sun_coronal_2021_chianti_effarea.zarr.zip": "7da9457624d98d8fca7fb7db9d6194fe1cad8d08aedbb10f2b822f53ff1bf4e2",
-    "muse_synthetic_spectra.zarr.zip": "131db0f492a53decd3c433458ca9e2c07b46fda3bbd53b34c787c37236fec4ba",
+    "muse_synthetic_spectra.zarr.zip": "8ff786df252fe753b84c8c42b3968590367330fae5f830d7f6d4eb471fe23cd1",
 }
 _REGISTRY.update(
     {name: (f"{_EXAMPLE_DATA_URL}{name}", f"sha256:{checksum}", "gallery") for name, checksum in _ZARR_HASHES.items()}
@@ -77,18 +79,39 @@ def _tutorial_directory() -> Path:
     return Path(os.environ.get("MUSE_SYNTHESIS_TUTORIAL_OUTPUT_DIR", "examples/synthesis_tutorial/artifacts"))
 
 
-def _untar_anew(pooch, subdirectory: str) -> Callable:
+def _untar_anew(subdirectory: str, known_hash: str) -> Callable:
     """
-    Pooch's ``Untar`` into ``subdirectory``, which first removes the folder of an
-    archive that was downloaded again.
+    A pooch processor that extracts the archive of ``known_hash`` into ``subdirectory``,
+    through a staging folder that replaces the folder only once the archive is extracted
+    in full.
     """
-    untar = pooch.Untar(extract_dir=subdirectory)
 
-    def process(fname, action, downloader):
-        if action == "update":
-            # Else the members a changed archive dropped stay beside its own.
-            shutil.rmtree(Path(fname).parent / subdirectory, ignore_errors=True)
-        return untar(fname, action, downloader)
+    def process(fname, action, _pooch):
+        destination = Path(fname).parent / subdirectory
+        stamp = destination / ".archive_hash"
+        # shortcut: a hard kill leaves a hidden folder, and racing extractions can fail a fetch; a file lock fixes both.
+        if action == "fetch" and stamp.is_file() and stamp.read_text() == known_hash:
+            with tarfile.open(fname) as tar:
+                # pooch's own check, so a folder that lost members is extracted again.
+                if all((destination / name).exists() for name in tar.getnames()):
+                    return
+        old = destination.with_name(f".{uuid.uuid4().hex}")
+
+        def extract(staging):
+            logger.info(f"Extracting {fname} to {destination}")
+            staging.mkdir()
+            with tarfile.open(fname) as tar:
+                tar.extractall(staging, filter="data")
+            # Else a fetch after a kill mid-update would keep the old folder beside the new archive.
+            (staging / stamp.name).write_text(known_hash)
+            # Moved aside only now, in one rename, so a kill leaves the old folder or none, never part of one.
+            with contextlib.suppress(FileNotFoundError):
+                destination.rename(old)
+
+        try:
+            _write_atomically(destination, extract, overwrite=True)
+        finally:
+            _remove(old)
 
     return process
 
@@ -134,7 +157,7 @@ def fetch_example_data(name: str) -> Path:
             known_hash=known_hash,
             fname=f"{name}.tar.gz",
             path=cache,
-            processor=_untar_anew(pooch, subdirectory),
+            processor=_untar_anew(subdirectory, known_hash),
         )
         return cache / subdirectory / name
     return Path(pooch.retrieve(url, known_hash=known_hash, fname=name, path=cache / subdirectory))

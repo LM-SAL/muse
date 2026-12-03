@@ -20,7 +20,11 @@ import astropy.units as u
 
 from muse.instrument.atomic.backends import _MINIMUM_ABUNDANCE, _validate_plasma_inputs
 from muse.instrument.atomic.continuum import create_chianti_continuum, create_fiasco_continuum
-from muse.instrument.atomic.linelist import create_chianti_line_list, create_fiasco_line_list
+from muse.instrument.atomic.linelist import (
+    _validate_wavelength_range,
+    create_chianti_line_list,
+    create_fiasco_line_list,
+)
 from muse.log import logger
 from muse.utils.utils import _to_zarr, _write_atomically
 
@@ -52,7 +56,8 @@ def load_or_create_line_list(
     The file is ``line_list_<backend>_<lower>-<upper>A_<abundance>[_density].zarr.zip``,
     with ``_density`` for a density grid. A file with more plasma points than requested
     serves the requested ones. One on other temperatures, missing a requested plasma point
-    or with another minimum abundance is refused and left in place.
+    or with another minimum abundance is refused and left in place. Older cache files
+    without recorded wavelength limits must be rebuilt.
 
     While a file is created, ``<file>.lock`` beside it names the creating process, and
     another call for that file raises instead of waiting. A killed process leaves the
@@ -105,9 +110,10 @@ def load_or_create_line_list(
         hold the request, or it is of another CHIANTI version.
     """
     request = _PlasmaRequest(temperature, pressure, density)
-    lower, upper = wavelength_range.to_value(u.AA)
+    bounds = _validate_wavelength_range(wavelength_range)
+    lower, upper = bounds
     path = _cache_path(
-        cache_directory, "line_list", backend, _LINE_LIST_BACKENDS, f"{lower:g}-{upper:g}A", abundance, request
+        cache_directory, "line_list", backend, _LINE_LIST_BACKENDS, f"{lower:.15g}-{upper:.15g}A", abundance, request
     )
 
     def create() -> xr.Dataset:
@@ -117,15 +123,23 @@ def load_or_create_line_list(
             density=request.density,
             pressure=request.pressure,
             abundance=abundance,
-            wavelength_range=wavelength_range,
+            wavelength_range=u.Quantity(bounds, u.AA),
             minimum_abundance=minimum_abundance,
             **({"workers": workers} if backend == "fiasco" else {}),
-        )
+        ).assign_attrs(wavelength_range_angstrom=list(bounds))
 
     with _limited_threads(threads):
         line_list = _load_or_create(
-            path, create, request, minimum_abundance, create_if_missing=create_if_missing, what="line list"
+            path,
+            create,
+            request,
+            minimum_abundance,
+            create_if_missing=create_if_missing,
+            what="line list",
+            wavelength_range=bounds,
         )
+    # The cache's own record, not a property of the products made from it.
+    line_list.attrs.pop("wavelength_range_angstrom", None)
     found = str(line_list.attrs.get("chianti_version"))
     if chianti_version is not None and found != chianti_version:
         msg = (
@@ -270,7 +284,6 @@ def _cache_path(
         raise ValueError(msg)
     _require_name_part("abundance", abundance, "._+-")
     suffix = "_density" if request.density is not None else ""
-    # The ends keep six significant digits, not whole Angstrom: 25.4-900 must not find the file of 25-900.
     return Path(cache_directory) / f"{kind}_{backend}_{span}_{abundance}{suffix}.zarr.zip"
 
 
@@ -300,6 +313,7 @@ def _load_or_create(
     create_if_missing: bool,
     what: str,
     wavelength_grid: np.ndarray | None = None,
+    wavelength_range: tuple[float, float] | None = None,
 ) -> xr.Dataset:
     """
     Create the file if missing, read it, check it against the request and return the
@@ -337,6 +351,15 @@ def _load_or_create(
             problem = (
                 f"was created with the minimum abundance {cached.attrs.get('minimum_abundance')}, "
                 f"not the requested {minimum_abundance}"
+            )
+        elif wavelength_range is not None and "wavelength_range_angstrom" not in cached.attrs:
+            problem = "records no wavelength range (it was made by an earlier muse)"
+        elif wavelength_range is not None and not np.array_equal(
+            cached.attrs["wavelength_range_angstrom"], wavelength_range
+        ):
+            problem = (
+                f"records the wavelength range {cached.attrs['wavelength_range_angstrom']} Angstrom, "
+                f"not the requested {list(wavelength_range)}"
             )
         elif wavelength_grid is not None and (
             cached.sizes["wavelength_bin"] != wavelength_grid.size

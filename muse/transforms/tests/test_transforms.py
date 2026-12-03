@@ -6,6 +6,7 @@ import xarray as xr
 import astropy.units as u
 
 from muse.transforms.transforms import (
+    _CM_PER_ARCSEC_AT_1_AU,
     _spacing_matches,
     match_fov,
     reshape_slit_step_to_x,
@@ -19,12 +20,53 @@ WIDTH = DEFAULTS_MUSE.number_of_slits_SG * DEFAULTS_MUSE.steps_per_raster_SG
 @pytest.mark.parametrize(
     ("spacing", "to_arcsec", "expected"),
     [
-        (0.4 * 1.006, 1.0, False),  # 0.6% off, outside the 0.5% tolerance
-        (2.0 * 1.004, 0.2, True),  # another unit, 0.4% off once scaled: inside the tolerance
+        (0.4 * 1.003, 1.0, False),  # 0.3% off: a pixel off after 333 pixels
+        (0.4 * (1 + 1e-12), 1.0, True),  # round-off
+        (2.0, 0.2, True),  # another unit
     ],
 )
 def test_spacing_matches(spacing, to_arcsec, expected) -> None:
     assert _spacing_matches(xr.DataArray(np.arange(5.0) * spacing, dims="x"), to_arcsec, 0.4) is expected
+
+
+def test_spacing_matches_checks_every_step() -> None:
+    assert not _spacing_matches(xr.DataArray([0.0, 0.4, 0.9, 1.2], dims="x"), 1.0, 0.4)
+
+
+def test_match_fov_resamples_a_field_near_the_pixel_size(vdem) -> None:
+    # 0.3% off, at the width of the raster: relabelling it would stretch the field by 0.3%.
+    near = vdem.assign_coords(
+        x=("x", vdem.x.values * 1.003, {"units": "arcsec"}), y=("y", vdem.y.values * 0.997, {"units": "arcsec"})
+    )
+
+    out = match_fov(near)
+
+    assert out.sizes["x"] == WIDTH
+    assert out.sizes["y"] == 31  # the 32 rows span 30.9 pixels
+    assert not np.array_equal(out.vdem.isel(y=0).values, near.vdem.isel(y=0).values)
+
+
+def test_match_fov_only_relabels_a_field_on_the_pixel_grid_in_any_unit(vdem) -> None:
+    # In cm from 10 arcsec, its steps carry the round-off of the conversion.
+    in_cm = vdem.assign_coords(
+        x=("x", (10 + vdem.x.values) * _CM_PER_ARCSEC_AT_1_AU, {"units": "cm"}),
+        y=("y", (10 + vdem.y.values) * _CM_PER_ARCSEC_AT_1_AU, {"units": "cm"}),
+    )
+
+    out = match_fov(in_cm, y_pixels=20)
+
+    np.testing.assert_array_equal(out.vdem.values, vdem.vdem.isel(y=slice(0, 20)).values)
+    np.testing.assert_array_equal(out.x.values, np.arange(WIDTH) * DEFAULTS_MUSE.pixel_width_SG.value)
+
+
+def test_match_fov_returns_a_field_on_the_pixel_grid_with_float32_labels(vdem) -> None:
+    # float32 puts its steps up to about 2e-5 off the pixel size, far above float64 round-off.
+    in_float32 = vdem.assign_coords(
+        x=("x", vdem.x.values.astype(np.float32), {"units": "arcsec"}),
+        y=("y", vdem.y.values.astype(np.float32), {"units": "arcsec"}),
+    )
+
+    assert match_fov(in_float32) is in_float32
 
 
 def test_match_fov_returns_input_for_single_y_row(vdem) -> None:
@@ -46,6 +88,15 @@ def test_match_fov_does_not_return_input_when_only_one_axis_qualifies(vdem) -> N
     source = vdem.assign_coords(y=vdem.y * 3.0)
 
     assert match_fov(source) is not source
+
+
+def test_match_fov_keeps_an_axis_on_the_grid_when_the_other_is_resampled(vdem) -> None:
+    source = vdem.assign_coords(y=vdem.y * 3.0)
+
+    out = match_fov(source, extent="keep")
+
+    # Row 0 takes the first sample, so x must come back sample for sample.
+    np.testing.assert_array_equal(out.vdem.isel(y=0).values, source.vdem.isel(y=0).values)
 
 
 def test_match_fov_does_not_return_a_single_pixel_input_as_is(vdem) -> None:
@@ -70,10 +121,10 @@ def test_match_fov_resamples_offgrid_to_muse_grid(vdem_offgrid) -> None:
     # In the caller's order, so 2D plots keep their orientation.
     assert out.vdem.dims == vdem_offgrid.vdem.dims
     assert out.vdem.attrs == vdem_offgrid.vdem.attrs
-    # The first and last rows land on the input's first and last samples, so the field is not flipped.
-    np.testing.assert_allclose(out.vdem.isel(x=0, y=[0, -1]).values, vdem_offgrid.vdem.isel(x=0, y=[0, -1]).values)
-    # "keep" matches the resolution alone: the field, sampled at twice the pixel width, keeps all its columns.
-    assert match_fov(vdem_offgrid, extent="keep").x.size == 2 * vdem_offgrid.x.size
+    # Rows 0 and 2 land on the input's first two samples, so the field is not flipped.
+    np.testing.assert_allclose(out.vdem.isel(x=0, y=[0, 2]).values, vdem_offgrid.vdem.isel(x=0, y=[0, 1]).values)
+    # "keep" matches the resolution alone: the field, sampled at twice the pixel width, keeps its width.
+    assert match_fov(vdem_offgrid, extent="keep").x.size == 2 * (vdem_offgrid.x.size - 1)
 
 
 def test_match_fov_keeps_dask_inputs_lazy(vdem_offgrid) -> None:
@@ -92,7 +143,45 @@ def test_match_fov_averages_rows_into_pixels(fraction) -> None:
         coords={"x": ("x", [0.0], {"units": "arcsec"}), "y": ("y", y, {"units": "arcsec"})},
     )
 
-    np.testing.assert_allclose(match_fov(alternating, extent="keep").vdem.values, 0.5)
+    out = match_fov(alternating, extent="keep").vdem.values
+    # Pixel 0, centred on the first row, reaches half a pixel before it, and takes its value.
+    assert out[0, 0] == 0.0
+    np.testing.assert_allclose(out[1:], 0.5)
+
+
+@pytest.mark.parametrize("fraction", [1 / 4, 1 / 2])  # the whole-factor branch, then the oversampled one
+def test_match_fov_keeps_the_flux_of_a_field_inside_the_pixels(fraction) -> None:
+    # 41 rows span 10 or 20 pixels; the emission is far from the ends.
+    pixel = DEFAULTS_MUSE.pixel_height_SG.value
+    y = np.arange(41) * fraction * pixel
+    compact = xr.Dataset(
+        {"vdem": (("y", "x"), np.exp(-(((y - y.mean()) / (0.7 * pixel)) ** 2))[:, np.newaxis])},
+        coords={"x": ("x", [0.0], {"units": "arcsec"}), "y": ("y", y, {"units": "arcsec"})},
+    )
+
+    out = match_fov(compact, extent="keep")
+
+    assert float(out.vdem.sum()) * pixel == pytest.approx(float(compact.vdem.sum()) * fraction * pixel, rel=1e-12)
+
+
+@pytest.mark.parametrize("stretch", [1.003, 0.997])  # coarser than the pixels, so interpolated; finer, so averaged
+def test_match_fov_centres_pixel_k_k_pixels_from_the_first_sample(stretch) -> None:
+    # Each sample's value is its own position, which interpolation and averaging keep.
+    width, height = DEFAULTS_MUSE.pixel_width_SG.value, DEFAULTS_MUSE.pixel_height_SG.value
+    x = 3.0 + np.arange(600) * width * stretch
+    y = 5.0 + np.arange(600) * height * stretch
+    at_x, at_y = np.meshgrid(x, y)
+    ramp = xr.Dataset(
+        {"at_x": (("y", "x"), at_x), "at_y": (("y", "x"), at_y)},
+        coords={"x": ("x", x, {"units": "arcsec"}), "y": ("y", y, {"units": "arcsec"})},
+    )
+
+    out = match_fov(ramp, extent="keep")
+
+    # 600 samples span 600.8 pixels, more than their number, or 597.2.
+    assert out.sizes["x"] == out.sizes["y"] == (601 if stretch > 1 else 597)
+    np.testing.assert_allclose(out.at_x.isel(y=0).values, x[0] + out.x.values, rtol=0, atol=1e-9)
+    np.testing.assert_allclose(out.at_y.isel(x=0).values, y[0] + out.y.values, rtol=0, atol=1e-9)
 
 
 def test_match_fov_constant_mode_pads_with_zeros(vdem_offgrid) -> None:
@@ -216,7 +305,9 @@ def test_match_fov_turns_an_uneven_grid_to_the_mirrored_positions(vdem) -> None:
 
     turned = match_fov(uneven, rotation=90 * u.deg, extent="keep", pixel_width=0.25 * u.arcsec)
 
-    np.testing.assert_allclose(turned.vdem.isel(logT=0, doppler_velocity=0, y=0).values, [1.5, 1.2, 0.9, 0.6, 0.3, 0.0])
+    np.testing.assert_allclose(
+        turned.vdem.isel(logT=0, doppler_velocity=0, y=0).values, [1.5, 1.25, 1.0, 0.75, 0.5, 0.25]
+    )
 
 
 def test_reshape_slit_step_to_x_round_trips(vdem) -> None:

@@ -161,8 +161,8 @@ LOGT_AXIS = np.asarray([4.4, 4.9, 5.4, 5.9, 6.4, 6.9, 7.4])
 DOPPLER_VELOCITY_AXIS = np.arange(-400.0, 401.0, 100.0)
 N_LOGT = np.size(LOGT_AXIS)
 N_DOPPLER_VELOCITY = np.size(DOPPLER_VELOCITY_AXIS)
-X_AXIS = np.linspace(0.0, 154.0, N_X)
-Y_AXIS = np.arange(N_Y) * (67.468 / 403)
+X_AXIS = np.arange(N_X) * DEFAULTS_MUSE.pixel_width_SG.value
+Y_AXIS = np.arange(N_Y) * DEFAULTS_MUSE.pixel_height_SG.value
 LINE_NAMES = np.asarray(
     [
         DEFAULTS_MUSE.main_lines_by_channel_SG[108][0],

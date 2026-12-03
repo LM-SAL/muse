@@ -22,10 +22,12 @@ from muse.instrument import (
     read_responses,
     read_spectral_response,
     save_effective_area,
+    transform_flux_units,
 )
 from muse.instrument.atomic import cache
 from muse.instrument.atomic.backends import _MINIMUM_ABUNDANCE
 from muse.instrument.response import products as products_module
+from muse.synthesis import calculate_moments, sum_lines_per_channel, vdem_synthesis, wavelength_to_doppler
 from muse.tests.helpers import fake_continuum, fake_line_list
 from muse.utils.utils import _open_dataset_file
 from muse.variables import DEFAULTS_MUSE
@@ -249,10 +251,36 @@ def test_contaminant_products(sg_products):
 
     assert list(detector_response.line.values) == ["171 contaminants"]
     assert detector_response.attrs["number_of_lines"] == 3
-    assert np.isnan(detector_response.line_wavelength.item())
-    assert np.isnan(cube.line_wavelength.item())
+    # referenced to the channel's main line on the detector, to the brightest contaminant in the cube
+    np.testing.assert_allclose(detector_response.line_wavelength.values, [171.073])
+    np.testing.assert_allclose(cube.line_wavelength.values, [155.0])
     assert float(detector_response.detector_response.max()) > 0
     assert "effective_area" in cube.data_vars
+
+
+def test_a_channel_of_sg_products_gives_moments_and_converts_to_dn(sg_products):
+    """
+    The channel sum of the main line and its contaminants keeps their line wavelength,
+    which the Doppler velocities and the photon energy need.
+    """
+    response = read_responses([_only(sg_products, "FeIX171.073_detector"), _only(sg_products, "contaminants_detector")])
+    vdem = xr.Dataset(
+        {
+            "vdem": (
+                ("logT", "doppler_velocity", "slit"),
+                np.ones((3, 3, response.sizes["slit"])),
+                {"units": "1e27 / cm5"},
+            )
+        },
+        coords={"logT": response.logT, "doppler_velocity": response.doppler_velocity, "slit": response.slit},
+    )
+    channel = sum_lines_per_channel(vdem_synthesis(vdem, response, sum_over=("logT", "doppler_velocity")))
+
+    moments = calculate_moments(wavelength_to_doppler(channel))
+    assert all(np.isfinite(moment).all() for moment in moments.data_vars.values())
+    in_dn = transform_flux_units(channel, "DN / s")
+    assert np.isfinite(in_dn.flux).all()
+    assert float(in_dn.flux.sum()) > 0
 
 
 def test_the_sg_grid_has_one_length_whatever_the_round_off():
@@ -510,12 +538,25 @@ def test_a_resumed_call_keeps_only_products_made_with_its_settings(inputs, tmp_p
 def test_a_resumed_call_keeps_only_products_of_a_line_list_over_its_range(inputs, tmp_path):
     options = {"line_list_file": None, "include_continuum": False, "skip_existing": True}
     first = _ci(inputs, tmp_path, **options)
+    written = [(path.stat().st_ino, path.stat().st_mtime_ns) for path in first]
     assert _ci(inputs, tmp_path, **options) == first
+    # Kept as they are, not written again.
+    assert [(path.stat().st_ino, path.stat().st_mtime_ns) for path in first] == written
     # The default range spans the call's files, and a cube may take lines off its curve.
     wider = [inputs["area"], _area_file(tmp_path / "other", channel=195, wavelength=(185.0, 205.0))]
 
     with pytest.raises(ValueError, match="made with other settings than this call's"):
         _ci(inputs, tmp_path, effective_area_files=wider, **options)
+
+
+@pytest.mark.usefixtures("line_list_calls")
+def test_resuming_ci_checks_the_physical_wavelength_limits(inputs, tmp_path, monkeypatch):
+    options = {"line_list_file": None, "include_continuum": False, "skip_existing": True}
+    first = _ci(inputs, tmp_path, **options)
+    monkeypatch.setattr(products_module, "_write_ci_products", _not_called)
+    assert _ci(inputs, tmp_path, line_list_wavelength_range=[15, 19.2] * u.nm, **options) == first
+    with pytest.raises(ValueError, match="made with other settings"):
+        _ci(inputs, tmp_path, line_list_wavelength_range=[149.9998, 192] * u.AA, **options)
 
 
 def test_products_of_an_earlier_muse_stop_the_call(inputs, tmp_path):
@@ -632,7 +673,7 @@ def test_a_repeated_abundance_is_taken_once(inputs, sg_products, tmp_path):
         (_sg, {"main_lines_by_channel": {171: ["Fe IX/../171.073"]}}, "would make a directory"),
         # a line-list range that does not cover the products, and one that is no pair of wavelengths
         (_sg, {"line_list_wavelength_range": [160, 170] * u.AA}, "does not cover what the products need"),
-        (_sg, {"line_list_wavelength_range": [100, 200, 300] * u.AA}, "must hold a lower and an upper wavelength"),
+        (_sg, {"line_list_wavelength_range": [100, 200, 300] * u.AA}, "exactly two values"),
     ],
 )
 def test_bad_options_stop_the_call_before_any_work(inputs, tmp_path, line_list_calls, generate, overrides, match):

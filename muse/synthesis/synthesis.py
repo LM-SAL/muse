@@ -148,8 +148,9 @@ def vdem_synthesis(
     response : `xarray.Dataset`
         Response functions. ``detector_response`` and ``line_wavelength`` must define
         units, and ``detector_wavelength`` too when its slit dimension stays in the output.
-        Indexed coordinates shared with ``vdem`` must match exactly; a dimension indexed
-        on only one input is rejected. The names of
+        Indexed coordinates shared with ``vdem`` must match exactly, ``logT`` and
+        ``doppler_velocity`` once in the units of ``vdem``, which both inputs must define
+        for them; a dimension indexed on only one input is rejected. The names of
         `muse.instrument.create_spectral_response` (``spectral_response``,
         ``wavelength_grid``) are renamed to the detector names; such a response is still
         per Å per steradian, with no detector mapping or photon conversion. An imager
@@ -182,9 +183,10 @@ def vdem_synthesis(
         default `None`, the CPU.
     backend : `str`, optional
         ``"numpy"`` (default) or ``"torch"``, never chosen implicitly. Torch computes in
-        float32, in chunks sized from a fixed device budget of 4 GiB, so its sums do not
-        depend on the free memory, unless that cannot hold such a chunk: then the chunks
-        are smaller, with a warning. NumPy keeps the input dtype.
+        float32, in chunks sized from a fixed budget of 4 GiB on every device, the CPU
+        included, so its sums do not depend on the free memory unless that cannot hold
+        such a chunk: then the chunks are smaller, with a warning. NumPy keeps the input
+        dtype.
 
     Returns
     -------
@@ -223,6 +225,11 @@ def vdem_synthesis(
     if density is not None:
         sum_over = (*sum_over, "logD")
     vdem_unit, response_unit = _validate_inputs(vdem, response, sum_over)
+    # join="exact" compares numbers, so the response's axes take the VDEM's units first.
+    for name, unit in (("logT", u.dex(u.K)), ("doppler_velocity", u.km / u.s)):
+        if name in vdem.vdem.xindexes and name in response.detector_response.xindexes:
+            axis_unit = require_unit(vdem, name, f"vdem.{name}", coord_only=True, convertible_to=unit)
+            response = response.assign_coords({name: coord_as_unit(response, name, axis_unit, f"response.{name}")})
     vdem = vdem.assign(vdem=_single_chunk_over(vdem.vdem, sum_over))
     response = response.assign(detector_response=_single_chunk_over(response.detector_response, sum_over))
     if density is None:

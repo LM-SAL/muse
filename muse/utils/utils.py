@@ -6,6 +6,7 @@ import os
 import re
 import time
 import uuid
+import errno
 import shutil
 import hashlib
 import inspect
@@ -418,16 +419,29 @@ def _write_atomically(path: Path, write: Callable[[Path], None], *, overwrite: b
         write(staging)
         if overwrite:
             staging.replace(path)
-        elif os.name == "nt" or staging.is_dir():
+            return
+        if os.name != "nt" and not staging.is_dir():
+            try:
+                # Creating a hard link publishes the file only if the destination is still free.
+                path.hardlink_to(staging)
+            except FileExistsError:
+                raise
+            except OSError:
+                pass  # A filesystem without hard links (EPERM, ENOTSUP, ENOSYS, EXDEV): rename as below.
+            else:
+                staging.unlink()
+                return
+        msg = f"Refusing to overwrite existing destination: {path}"
+        if path.exists():
+            raise FileExistsError(msg)
+        try:
             # Rename refuses existing paths on Windows and populated Zarr stores on POSIX.
-            if path.exists():
-                msg = f"Refusing to overwrite existing destination: {path}"
-                raise FileExistsError(msg)
+            # shortcut: on POSIX it replaces a file published since the check; a renameat2 binding would refuse it.
             staging.rename(path)
-        else:
-            # Creating a hard link publishes the file only if the destination is still free.
-            path.hardlink_to(staging)
-            staging.unlink()
+        except OSError as error:
+            if error.errno in (errno.ENOTEMPTY, errno.EEXIST):
+                raise FileExistsError(msg) from error
+            raise
     finally:
         _remove(staging)
 

@@ -82,6 +82,47 @@ def test_the_file_names_say_what_the_files_hold(tmp_path):
     ]
 
 
+def test_nearby_line_list_ranges_use_distinct_caches(tmp_path, line_list_calls):
+    options = {**LINE_LIST, "pressure": _pressure([3e15])}
+    original = load_or_create_line_list(tmp_path, **options)
+    wider = load_or_create_line_list(tmp_path, **{**options, "wavelength_range": [149.9998, 192] * u.AA})
+    equivalent = load_or_create_line_list(tmp_path, **{**options, "wavelength_range": [14.99998, 19.2] * u.nm})
+
+    assert [call["wavelength_range"].to_value(u.AA).tolist() for call in line_list_calls] == [
+        [150, 192],
+        [149.9998, 192],
+    ]
+    recorded = []
+    for path in sorted(tmp_path.glob("*.zarr.zip")):
+        with _open_dataset_file(path) as cached:
+            recorded.append(cached.attrs["wavelength_range_angstrom"])
+    assert sorted(recorded) == [[149.9998, 192], [150, 192]]
+    # The cache's record stays out of the line list, and so out of the products made from it.
+    assert "wavelength_range_angstrom" not in original.attrs
+    xr.testing.assert_identical(wider, equivalent)
+
+
+@pytest.mark.parametrize(
+    ("stored_range", "said"),
+    [(None, "records no wavelength range"), ([149.9998, 192], "records the wavelength range")],
+)
+def test_line_list_cache_requires_matching_recorded_limits(tmp_path, line_list_calls, stored_range, said):
+    options = {**LINE_LIST, "pressure": _pressure([3e15])}
+    load_or_create_line_list(tmp_path, **options)
+    (path,) = tmp_path.glob("*.zarr.zip")
+    with _open_dataset_file(path) as opened:
+        cached = opened.load()
+    del cached.attrs["wavelength_range_angstrom"]
+    if stored_range is not None:
+        cached.attrs["wavelength_range_angstrom"] = stored_range
+    path.unlink()
+    _to_zarr(cached, path)
+
+    with pytest.raises(ValueError, match=said):
+        load_or_create_line_list(tmp_path, **options)
+    assert len(line_list_calls) == 1
+
+
 @pytest.mark.parametrize(
     ("load", "kwargs"), [(load_or_create_line_list, LINE_LIST), (load_or_create_continuum, CONTINUUM)]
 )

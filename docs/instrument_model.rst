@@ -79,7 +79,19 @@ For a context imager (CI) channel, `muse.instrument.generate_ci_responses` build
 It uses the effective-area curve of the channel and wavelength bins of constant velocity width.
 It converts the response to DN before `muse.instrument.map_response_to_ci_detector` integrates it over wavelength, since each wavelength has its own photon energy.
 The imager has no spectral axis, so the synthesis gives the flux of one CI pixel at each VDEM pixel.
-For a CI image, resample the VDEM to the CI pixels with `muse.transforms.match_fov` and ``extent="keep"``.
+For a MUSE CI image, pass the CI pixel sizes to `muse.transforms.match_fov`.
+
+.. code-block:: python
+
+    from muse.transforms import match_fov
+    from muse.variables import DEFAULTS_MUSE
+
+    vdem = match_fov(
+        vdem,
+        pixel_width=DEFAULTS_MUSE.pixel_width_CI,
+        pixel_height=DEFAULTS_MUSE.pixel_height_CI,
+        extent="keep",
+    )
 
 Fields: ``pixel_width_CI``, ``pixel_height_CI``, ``pair_energy_CI``, ``gain_CI``, and ``main_line_effective_area_CI``, to pass to `muse.instrument.create_spectral_response` as one area.
 

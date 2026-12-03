@@ -1,6 +1,7 @@
 import gc
 import os
 import time
+import weakref
 import tracemalloc
 
 import dask
@@ -94,10 +95,34 @@ def test_vdem_synthesis_contracts_values() -> None:
 
 
 def test_vdem_synthesis_rejects_misaligned_contraction_coordinates(response, raster) -> None:
-    response = response.assign_coords(logT=response.logT.values + 1e-9)
+    response = response.assign_coords(logT=response.logT.copy(data=response.logT.values + 1e-9))
 
     with pytest.raises(ValueError, match="align_response_and_vdem"):
         vdem_synthesis(raster, response)
+
+
+def test_vdem_synthesis_compares_the_shared_axes_in_one_unit() -> None:
+    raster, response = _coordless_inputs()
+    raster = raster.assign_coords(
+        logT=("logT", [6.0, 7.0], {"units": "dex(K)"}),
+        doppler_velocity=("doppler_velocity", [0.0, 100.0], {"units": "km/s"}),
+    )
+    sum_over = ("logT", "doppler_velocity")
+    matched = response.assign_coords(raster.coords)
+    expected = vdem_synthesis(raster, matched, sum_over=sum_over)
+
+    same_grids = response.assign_coords(
+        logT=("logT", [1e6, 1e7], {"units": "K"}), doppler_velocity=("doppler_velocity", [0.0, 1e5], {"units": "m/s"})
+    )
+    np.testing.assert_array_equal(vdem_synthesis(raster, same_grids, sum_over=sum_over).flux, expected.flux)
+    with pytest.raises(ValueError, match="align_response_and_vdem"):
+        vdem_synthesis(
+            raster,
+            same_grids.assign_coords(doppler_velocity=("doppler_velocity", [0.0, 100.0], {"units": "m/s"})),
+            sum_over=sum_over,
+        )
+    with pytest.raises(ValueError, match=r"response\.doppler_velocity must define units"):
+        vdem_synthesis(raster, matched.assign_coords(doppler_velocity=[0.0, 100.0]), sum_over=sum_over)
 
 
 def test_vdem_synthesis_rejects_one_sided_index_coordinates(response, raster) -> None:
@@ -170,21 +195,56 @@ def test_torch_einsum_chunks_are_the_product_of_torch_einsum_left_on_the_device(
         np.testing.assert_allclose(chunk.numpy(), expected[index], rtol=1e-6)
 
 
-@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.cuda)])
-def test_torch_einsum_chunks_do_not_follow_the_free_memory(device, monkeypatch, caplog) -> None:
+def test_torch_einsum_chunks_let_go_of_each_chunk_before_making_the_next(monkeypatch) -> None:
+    """
+    Else a caller that lets go of a chunk on the device still holds two at the next.
+    """
+    torch = pytest.importorskip("torch")
+    einsum, made, alive = torch.einsum, [], []
+
+    def tracked_einsum(*args):
+        alive.append(sum(product() is not None for product in made))
+        made.append(weakref.ref(product := einsum(*args)))
+        return product
+
+    monkeypatch.setattr(torch, "einsum", tracked_einsum)
+    rng = np.random.default_rng(0)
+    _, chunks = _backends.torch_einsum_chunks(
+        rng.random((3, 4, 5)), rng.random((2, 3, 4, 6)), [0, 1, 2], [3, 0, 1, 4], [2, 3, 4], max_bytes=1
+    )
+    for _index, chunk in chunks:
+        del chunk
+    assert alive == [0] * 5
+
+
+def _pretend_accelerator(monkeypatch, torch) -> None:
+    # The accelerator branch needs no accelerator: the tensors stay on the CPU, so this runs where CUDA and MPS skip.
+    monkeypatch.setattr(_backends, "_resolve_device", torch.device)
+    monkeypatch.setattr(_backends, "_empty_device_cache", lambda _device: None)
+    monkeypatch.setattr(torch.Tensor, "to", lambda tensor, _device: tensor)
+
+
+@pytest.mark.parametrize(
+    ("device", "pretend"),
+    [("cpu", False), ("cuda", True), ("mps", True), pytest.param("cuda", False, marks=pytest.mark.cuda)],
+    ids=["cpu", "pretend-cuda", "pretend-mps", "cuda"],
+)
+def test_torch_einsum_chunks_do_not_follow_the_free_memory(device, pretend, monkeypatch, caplog) -> None:
     """
     The chunk size changes float32 sums, so the same inputs are cut by the budget alike
     whatever memory is free, as long as it holds a chunk.
     """
     torch = pytest.importorskip("torch")
-    if device == "cuda" and not torch.cuda.is_available():
+    if pretend:
+        _pretend_accelerator(monkeypatch, torch)
+    elif device == "cuda" and not torch.cuda.is_available():
         pytest.skip("CUDA is not available")
     rng = np.random.default_rng(0)
     vdem, detector_response = rng.random((3, 4, 5)), rng.random((2, 3, 4, 6))
     subscripts = ([0, 1, 2], [3, 0, 1, 4], [2, 3, 4])
     monkeypatch.setattr(_backends, "_CHUNK_BYTES", 3 * 192)  # three of the five rows of 192 bytes
     cuts = []
-    # Half of 4096 bytes, less the response of 1152, holds four rows; sized by it, they would be cut there.
+    # Even half of 4096 bytes holds four rows next to the response of 1152: sized by it, they would be cut there.
     for free in (4096, 10**12):
         monkeypatch.setattr(_backends, "_available_memory_bytes", lambda _device, free=free: free)
         _, chunks = _backends.torch_einsum_chunks(vdem, detector_response, *subscripts, device, host=True)
@@ -195,20 +255,20 @@ def test_torch_einsum_chunks_do_not_follow_the_free_memory(device, monkeypatch, 
 
 def test_torch_einsum_chunks_on_the_cpu_keep_within_half_the_free_host_memory(monkeypatch, caplog) -> None:
     """
-    Silently, as the CPU sums do not change with the chunk size, and a row at a time
+    With a warning, as the CPU sums change with the chunk size too, and a row at a time
     with no memory free, as the host pages rather than failing.
     """
     pytest.importorskip("torch")
     rng = np.random.default_rng(0)
     vdem, detector_response = rng.random((3, 4, 5)), rng.random((2, 3, 4, 6))
-    cuts = []
     # Five rows of 192 bytes and a response of 1152 bytes: two rows, and none.
-    for free in (2 * (2 * 192 + 1152), 1):
+    for free, starts, rows in ((2 * (2 * 192 + 1152), [0, 2, 4], 2), (1, [0, 1, 2, 3, 4], 1)):
         monkeypatch.setattr(_backends, "_available_memory_bytes", lambda _device, free=free: free)
+        caplog.clear()
         _, chunks = _backends.torch_einsum_chunks(vdem, detector_response, [0, 1, 2], [3, 0, 1, 4], [2, 3, 4])
-        cuts.append([index[0].start for index, _ in chunks])
-    assert cuts == [[0, 2, 4], [0, 1, 2, 3, 4]]
-    assert "may differ" not in caplog.text
+        assert [index[0].start for index, _ in chunks] == starts
+        assert [record.levelname for record in caplog.records if "may differ" in record.getMessage()] == ["WARNING"]
+        assert f"it runs in chunks of {rows} rows" in caplog.text
 
 
 def test_torch_einsum_gives_an_empty_product_for_a_vdem_without_rows() -> None:
@@ -225,14 +285,8 @@ def test_torch_einsum_chunks_on_a_full_accelerator_fall_back_to_smaller_chunks_w
     """
     Down to one row, with one warning a call as the float32 sums may change, and refused
     below it.
-
-    The accelerator branch needs no accelerator: the tensors stay on the CPU, so this runs
-    where the CUDA and MPS tests skip.
     """
-    torch = pytest.importorskip("torch")
-    monkeypatch.setattr(_backends, "_resolve_device", torch.device)
-    monkeypatch.setattr(_backends, "_empty_device_cache", lambda _device: None)
-    monkeypatch.setattr(torch.Tensor, "to", lambda tensor, _device: tensor)
+    _pretend_accelerator(monkeypatch, pytest.importorskip("torch"))
     rng = np.random.default_rng(0)
     vdem, detector_response = rng.random((3, 4, 5)), rng.random((2, 3, 4, 6))
     subscripts = ([0, 1, 2], [3, 0, 1, 4], [2, 3, 4])

@@ -51,7 +51,7 @@ def _resolve_backend(device: "str | torch.device | None" = None, backend: str = 
         )
         raise ValueError(msg)
     if importlib.util.find_spec("psutil") is None:
-        msg = f"backend={backend!r} needs psutil for the host memory budget; install the extra: pip install muse[torch]"
+        msg = f"backend={backend!r} needs psutil to measure the free memory; install the extra: pip install muse[torch]"
         raise ValueError(msg)
     return backend
 
@@ -164,11 +164,10 @@ def torch_einsum_chunks(
     Chunks run along the first ``vdem`` axis kept in the output and not shared with the
     response, each of at least one row and sized from a fixed device budget of 4 GiB, so
     the same inputs give the same float32 sums whatever memory is free. Only chunks that
-    do not fit next to the response in the free memory of an accelerator, or half of it
-    on MPS, are cut smaller, with a warning that the sums may then differ in their last
-    bits; on the CPU, chunks also keep within half of the free host memory. The chunks
-    are sized at the call and read ``vdem`` as they are made, so iterate at once and
-    leave ``vdem`` as it is until the last one.
+    do not fit next to the response in the free memory of CUDA, or half of it on MPS and
+    the CPU, are cut smaller, down to one row, with a warning that the sums may then
+    differ in their last bits. The chunks are sized at the call and read ``vdem`` as they
+    are made, so iterate at once and leave ``vdem`` as it is until the last one.
 
     Parameters
     ----------
@@ -179,11 +178,12 @@ def torch_einsum_chunks(
     device : `str`, `torch.device` or `None`, optional
         Device of the product, as for `_resolve_device`; by default the CPU.
     max_bytes : `int`, optional
-        Largest size of a chunk of the product, which is at least one row; by default
-        what the memory allows.
+        Largest size in bytes of a float32 chunk of the product, which is at least one
+        row; by default only the 4 GiB budget limits it.
     host : `bool`, optional
         `True` copies each chunk to the host. By default `False`, for a caller that
-        reduces a chunk where it is made.
+        reduces a chunk where it is made and drops it before taking the next, as the
+        chunks are sized for one on the device at a time.
 
     Returns
     -------
@@ -243,13 +243,12 @@ def torch_einsum_chunks(
         )
         raise MemoryError(msg)
     if fits < rows_per_chunk:
-        if torch_device.type != "cpu":  # the CPU sums do not change with the chunk size
-            needed = margin * (rows_per_chunk * device_bytes_per_row + response_bytes)
-            logger.warning(
-                f"The synthesis needs {needed / 1e9:.2f} GB on {torch_device} for chunks of {rows_per_chunk} rows and "
-                f"the response, but {free / 1e9:.2f} GB is free: it runs in chunks of {fits} rows, so its float32 "
-                "sums may differ in their last bits from a run with more free memory"
-            )
+        needed = margin * (rows_per_chunk * device_bytes_per_row + response_bytes)
+        logger.warning(
+            f"The synthesis needs {needed / 1e9:.2f} GB on {torch_device} for chunks of {rows_per_chunk} rows and "
+            f"the response, but {free / 1e9:.2f} GB is free: it runs in chunks of {max(1, fits)} rows, so its float32 "
+            "sums may differ in their last bits from a run with more free memory"
+        )
         rows_per_chunk = max(1, fits)
     response_tensor = response_tensor.to(torch_device)
 
@@ -277,6 +276,7 @@ def torch_einsum_chunks(
             if axis is not None:
                 index[output_indices.index(vdem_indices[axis])] = slice(start, start + chunk.shape[axis])
             yield tuple(index), product
+            del product  # else it stays on the device while the next chunk is made
 
     return shape, chunks()
 

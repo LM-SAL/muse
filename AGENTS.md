@@ -40,7 +40,7 @@ muse/                  package
   tests/helpers.py     fake data builders (fake_vdem/fake_response style)
   conftest.py          shared pytest fixtures
 docs/                  Sphinx (numpydoc); also doctested by pytest
-changelog/             towncrier news fragments (required on PRs)
+changelog/             towncrier news fragments (for changes a user must know of)
 examples/              sphinx-gallery scripts (looser lint rules)
 ```
 
@@ -85,8 +85,8 @@ examples/              sphinx-gallery scripts (looser lint rules)
 
 ## Changelog & PRs
 
-- PRs that change what a user sees need a towncrier fragment in `changelog/` named `<PR#>.<type>.rst`, type ∈ `breaking | deprecation | removal | feature | bugfix | doc | trivial`. Gilesbot enforces; see `changelog/README.rst`.
-- **Not every PR needs one.** Test-only changes, internal refactors with no observable behaviour change, and CI/tooling tweaks can skip it: label the PR `No Changelog Entry Needed` (the exact label gilesbot accepts, set in `pyproject.toml`). Prefer the label over a `trivial` fragment that says nothing — reach for `trivial` only when the change is internal but a reader of the release notes would still want to know it happened.
+- A towncrier fragment is for a change a user must know of: one that breaks their code or the files they read, a new capability, or different numbers from a standard run. Write one or two full sentences for users in `changelog/<PR#>.<type>.rst`, once the PR number exists; the types are in `changelog/README.rst`.
+- **Most PRs get none.** No fragment for a new keyword or helper, a fix on a path no default takes or of small effect, a fixed crash, figure or message, a faster or leaner function, a test, CI or tooling, a moved pin, removed dead code, or a change to something new since the last release (its own fragment covers it). Label such a PR `No Changelog Entry Needed` (the label gilesbot accepts, set in `pyproject.toml`) rather than adding a `trivial` fragment.
 
 - Commit/PR work on branch, not `main`. Keep diffs small and focused.
 
