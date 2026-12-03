@@ -182,7 +182,8 @@ def torch_einsum_chunks(
         row; by default only the 4 GiB budget limits it.
     host : `bool`, optional
         `True` copies each chunk to the host. By default `False`, for a caller that
-        reduces a chunk where it is made.
+        reduces a chunk where it is made and drops it before taking the next, as the
+        chunks are sized for one on the device at a time.
 
     Returns
     -------
