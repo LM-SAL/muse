@@ -51,7 +51,7 @@ def _resolve_backend(device: "str | torch.device | None" = None, backend: str = 
         )
         raise ValueError(msg)
     if importlib.util.find_spec("psutil") is None:
-        msg = f"backend={backend!r} needs psutil for the host memory budget; install the extra: pip install muse[torch]"
+        msg = f"backend={backend!r} needs psutil to measure the free memory; install the extra: pip install muse[torch]"
         raise ValueError(msg)
     return backend
 
@@ -178,8 +178,8 @@ def torch_einsum_chunks(
     device : `str`, `torch.device` or `None`, optional
         Device of the product, as for `_resolve_device`; by default the CPU.
     max_bytes : `int`, optional
-        Largest size of a chunk of the product, which is at least one row; by default
-        what the memory allows.
+        Largest size in bytes of a float32 chunk of the product, which is at least one
+        row; by default only the 4 GiB budget limits it.
     host : `bool`, optional
         `True` copies each chunk to the host. By default `False`, for a caller that
         reduces a chunk where it is made.
