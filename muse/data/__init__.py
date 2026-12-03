@@ -68,7 +68,7 @@ _ZARR_HASHES = {
     "muse_sg_response_108_FeXIX108.355_FeXXI108.117_sun_coronal_2021_chianti_effarea.zarr.zip": "dc054e46e2fbab3aad518002a3f082f9d1985f4c2fff88ac2658c6075992b2d4",
     "muse_sg_response_171_FeIX171.073_sun_coronal_2021_chianti_effarea.zarr.zip": "3bfb7995d259141836b8f0ea99b35fd3d70214345980e28bf7d8af77cd3f5f61",
     "muse_sg_response_284_FeXV284.163_sun_coronal_2021_chianti_effarea.zarr.zip": "7da9457624d98d8fca7fb7db9d6194fe1cad8d08aedbb10f2b822f53ff1bf4e2",
-    "muse_synthetic_spectra.zarr.zip": "131db0f492a53decd3c433458ca9e2c07b46fda3bbd53b34c787c37236fec4ba",
+    "muse_synthetic_spectra.zarr.zip": "8ff786df252fe753b84c8c42b3968590367330fae5f830d7f6d4eb471fe23cd1",
 }
 _REGISTRY.update(
     {name: (f"{_EXAMPLE_DATA_URL}{name}", f"sha256:{checksum}", "gallery") for name, checksum in _ZARR_HASHES.items()}
