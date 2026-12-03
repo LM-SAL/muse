@@ -5,7 +5,7 @@ import astropy.units as u
 
 from muse.log import logger
 from muse.utils.documentation import format_docstring
-from muse.utils.utils import add_history, require_unit, update_attrs
+from muse.utils.utils import _axis_roundoff, add_history, require_unit, update_attrs
 from muse.variables import DEFAULTS_MUSE
 
 __all__ = ["match_fov", "reshape_slit_step_to_x", "reshape_x_to_slit_step"]
@@ -32,14 +32,17 @@ def _coord_conversion_factor(ds: xr.Dataset, coord_name: str, target_unit: u.Uni
 
 def _spacing_matches(coord: xr.DataArray, to_arcsec: float, pixel_arcsec: float) -> bool:
     """
-    Whether ``coord`` is already sampled at ``pixel_arcsec``, within 0.5%.
+    Whether value ``k`` of ``coord`` is its first plus ``k * pixel_arcsec``, up to the
+    float32 round-off of its labels.
 
     Returns `False` for a size-1 axis, whose spacing cannot be measured.
     """
     if coord.size < 2:
         return False
-    spacing = (coord[1] - coord[0]).data * to_arcsec
-    return bool(abs(spacing - pixel_arcsec) / pixel_arcsec < 0.005)
+    values = coord.values * to_arcsec
+    # Positions, not steps: a label's float32 round-off is small against its value, not against one step.
+    grid = values[0] + np.arange(values.size) * pixel_arcsec
+    return bool(np.abs(values - grid).max() <= _axis_roundoff(values[0], values[-1]))
 
 
 def _resample_weights(coord_values: np.ndarray, n_pixels: int, samples_per_pixel: int) -> np.ndarray:
