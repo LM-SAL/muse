@@ -1,6 +1,7 @@
 import gc
 import os
 import time
+import weakref
 import tracemalloc
 
 import dask
@@ -168,6 +169,28 @@ def test_torch_einsum_chunks_are_the_product_of_torch_einsum_left_on_the_device(
     for index, chunk in chunks:
         assert isinstance(chunk, torch.Tensor)
         np.testing.assert_allclose(chunk.numpy(), expected[index], rtol=1e-6)
+
+
+def test_torch_einsum_chunks_let_go_of_each_chunk_before_making_the_next(monkeypatch) -> None:
+    """
+    Else a caller that lets go of a chunk on the device still holds two at the next.
+    """
+    torch = pytest.importorskip("torch")
+    einsum, made, alive = torch.einsum, [], []
+
+    def tracked_einsum(*args):
+        alive.append(sum(product() is not None for product in made))
+        made.append(weakref.ref(product := einsum(*args)))
+        return product
+
+    monkeypatch.setattr(torch, "einsum", tracked_einsum)
+    rng = np.random.default_rng(0)
+    _, chunks = _backends.torch_einsum_chunks(
+        rng.random((3, 4, 5)), rng.random((2, 3, 4, 6)), [0, 1, 2], [3, 0, 1, 4], [2, 3, 4], max_bytes=1
+    )
+    for _index, chunk in chunks:
+        del chunk
+    assert alive == [0] * 5
 
 
 @pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.cuda)])

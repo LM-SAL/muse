@@ -275,6 +275,7 @@ def torch_einsum_chunks(
             if axis is not None:
                 index[output_indices.index(vdem_indices[axis])] = slice(start, start + chunk.shape[axis])
             yield tuple(index), product
+            del product  # else it stays on the device while the next chunk is made
 
     return shape, chunks()
 
