@@ -193,21 +193,34 @@ def test_torch_einsum_chunks_let_go_of_each_chunk_before_making_the_next(monkeyp
     assert alive == [0] * 5
 
 
-@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.cuda)])
-def test_torch_einsum_chunks_do_not_follow_the_free_memory(device, monkeypatch, caplog) -> None:
+def _pretend_accelerator(monkeypatch, torch) -> None:
+    # The accelerator branch needs no accelerator: the tensors stay on the CPU, so this runs where CUDA and MPS skip.
+    monkeypatch.setattr(_backends, "_resolve_device", torch.device)
+    monkeypatch.setattr(_backends, "_empty_device_cache", lambda _device: None)
+    monkeypatch.setattr(torch.Tensor, "to", lambda tensor, _device: tensor)
+
+
+@pytest.mark.parametrize(
+    ("device", "pretend"),
+    [("cpu", False), ("cuda", True), ("mps", True), pytest.param("cuda", False, marks=pytest.mark.cuda)],
+    ids=["cpu", "pretend-cuda", "pretend-mps", "cuda"],
+)
+def test_torch_einsum_chunks_do_not_follow_the_free_memory(device, pretend, monkeypatch, caplog) -> None:
     """
     The chunk size changes float32 sums, so the same inputs are cut by the budget alike
     whatever memory is free, as long as it holds a chunk.
     """
     torch = pytest.importorskip("torch")
-    if device == "cuda" and not torch.cuda.is_available():
+    if pretend:
+        _pretend_accelerator(monkeypatch, torch)
+    elif device == "cuda" and not torch.cuda.is_available():
         pytest.skip("CUDA is not available")
     rng = np.random.default_rng(0)
     vdem, detector_response = rng.random((3, 4, 5)), rng.random((2, 3, 4, 6))
     subscripts = ([0, 1, 2], [3, 0, 1, 4], [2, 3, 4])
     monkeypatch.setattr(_backends, "_CHUNK_BYTES", 3 * 192)  # three of the five rows of 192 bytes
     cuts = []
-    # Half of 4096 bytes, less the response of 1152, holds four rows; sized by it, they would be cut there.
+    # Even half of 4096 bytes holds four rows next to the response of 1152: sized by it, they would be cut there.
     for free in (4096, 10**12):
         monkeypatch.setattr(_backends, "_available_memory_bytes", lambda _device, free=free: free)
         _, chunks = _backends.torch_einsum_chunks(vdem, detector_response, *subscripts, device, host=True)
@@ -248,14 +261,8 @@ def test_torch_einsum_chunks_on_a_full_accelerator_fall_back_to_smaller_chunks_w
     """
     Down to one row, with one warning a call as the float32 sums may change, and refused
     below it.
-
-    The accelerator branch needs no accelerator: the tensors stay on the CPU, so this runs
-    where the CUDA and MPS tests skip.
     """
-    torch = pytest.importorskip("torch")
-    monkeypatch.setattr(_backends, "_resolve_device", torch.device)
-    monkeypatch.setattr(_backends, "_empty_device_cache", lambda _device: None)
-    monkeypatch.setattr(torch.Tensor, "to", lambda tensor, _device: tensor)
+    _pretend_accelerator(monkeypatch, pytest.importorskip("torch"))
     rng = np.random.default_rng(0)
     vdem, detector_response = rng.random((3, 4, 5)), rng.random((2, 3, 4, 6))
     subscripts = ([0, 1, 2], [3, 0, 1, 4], [2, 3, 4])
