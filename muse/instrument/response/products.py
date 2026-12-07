@@ -181,14 +181,9 @@ def generate_sg_responses(
 
     Raises
     ------
-    TypeError
-        If ``maximum_contaminants`` is not an integer.
     ValueError
-        If an option is not valid, two products would get one name, a product exists and
-        ``skip_existing`` is `False`, a file is of no SG channel, or a line list does not
-        hold the requested temperatures and plasma points.
-    FileNotFoundError
-        If a line list is missing and ``create_if_missing`` is `False`.
+        If two products would get one name, or a line list does not hold the requested
+        temperatures and plasma points.
     """
     instrument_defaults = DEFAULTS_MUSE if instrument_defaults is None else instrument_defaults
     if transition_selection is not None and not isinstance(transition_selection, Collection):
@@ -321,7 +316,7 @@ def generate_sg_continuum_responses(
 
     Raises
     ------
-    ValueError, FileNotFoundError
+    ValueError
         As for `generate_sg_responses`, for the continuum in place of the line list.
     """
     instrument_defaults = DEFAULTS_MUSE if instrument_defaults is None else instrument_defaults
@@ -462,9 +457,7 @@ def generate_ci_responses(
 
     Raises
     ------
-    TypeError
-        If ``maximum_lines`` is not an integer.
-    ValueError, FileNotFoundError
+    ValueError
         As for `generate_sg_responses`, for the line list and the continuum alike.
     """
     instrument_defaults = DEFAULTS_MUSE if instrument_defaults is None else instrument_defaults

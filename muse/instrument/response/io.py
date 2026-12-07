@@ -52,8 +52,7 @@ def save_response(response: xr.Dataset, response_file: str | Path) -> None:
     Raises
     ------
     ValueError
-        If ``response`` is not in the layout `read_response` reads, or ``response_file``
-        exists or has an unknown suffix.
+        If ``response`` is not in the layout `read_response` reads.
     FileExistsError
         If another save publishes ``response_file`` first.
 
@@ -176,11 +175,8 @@ def read_response(
 
     Raises
     ------
-    TypeError
-        If ``logT`` or ``doppler_velocity`` is not a Quantity.
     ValueError
-        If a requested axis is empty, not finite, not convertible to the response's units or
-        wholly outside its range, or the file is not in that layout.
+        If a requested axis is empty, not finite or wholly outside the range of the response.
     """
     response_file = Path(response_file)
 
@@ -335,7 +331,7 @@ def align_response_and_vdem(
     Raises
     ------
     ValueError
-        If a required variable or coordinate is missing, malformed, or has no overlap.
+        If the response and the VDEM do not overlap along a coordinate.
     """
     if "detector_response" not in response:
         msg = "response must contain detector_response"
@@ -406,10 +402,7 @@ def read_responses(
     Raises
     ------
     ValueError
-        If no file is given, a file lacks a ``line`` dimension or ``channel`` coordinate, or the files
-        are of different instrument defaults or units.
-    TypeError
-        If ``logT`` or ``doppler_velocity`` is not a Quantity.
+        If no file is given, or the files are of different instrument defaults or units.
     """
     if not response_files:
         msg = "pass at least one response file"
@@ -471,14 +464,6 @@ def save_spectral_response(response: xr.Dataset, response_file: str | Path) -> N
         Dataset containing ``spectral_response``, ``wavelength_grid`` and ``line_wavelength``.
     response_file : `str` or `pathlib.Path`
         As for `save_response`.
-
-    Raises
-    ------
-    ValueError
-        If one of those variables is missing, or the destination exists or has an unknown
-        suffix.
-    FileExistsError
-        If another save publishes the destination first.
     """
     missing = [
         name for name in ("spectral_response", "wavelength_grid", "line_wavelength") if name not in response.variables

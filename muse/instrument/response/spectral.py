@@ -37,20 +37,15 @@ def create_log_wavelength_edges(wavelength_range: u.Quantity, fractional_width: 
     Parameters
     ----------
     wavelength_range : `astropy.units.Quantity`
-        Two-element range to cover; the last edge is at or beyond its upper end.
+        Positive, increasing two-element range to cover; the last edge is at or beyond its
+        upper end.
     fractional_width : `float`
-        Bin width relative to its lower edge, e.g. ``0.01``.
+        Positive bin width relative to its lower edge, e.g. ``0.01``.
 
     Returns
     -------
     `astropy.units.Quantity`
         The bin edges in Angstrom, one more than the number of bins.
-
-    Raises
-    ------
-    ValueError
-        If ``wavelength_range`` is not positive and increasing, or ``fractional_width`` is
-        not positive.
     """
     lower, upper = np.asarray(wavelength_range.to_value(u.AA), dtype=float).reshape(-1)[[0, -1]]
     if not (0 < lower < upper) or not fractional_width > 0:
@@ -588,9 +583,8 @@ def create_continuum_response(
     Raises
     ------
     ValueError
-        If ``effective_area`` is `None` or not in units convertible to cm2, ``wavelength_edges``
-        is not increasing, a bin lies wholly beyond the samples of the continuum, or the
-        continuum lacks units or has fewer than two wavelengths.
+        If a bin lies wholly beyond the samples of the continuum, or the continuum lacks units
+        or has fewer than two wavelengths.
     """
     call_inputs = dict(locals())
     response_unit = require_unit(continuum, "spectral_response", "continuum.spectral_response")

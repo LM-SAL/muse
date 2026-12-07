@@ -495,11 +495,6 @@ def rank_line_list(line_list: xr.Dataset, effective_area: xr.DataArray | xr.Data
     `xarray.Dataset`
         The line list reordered along ``transition``, with ``brightness``: the peak of
         ``gofnt`` over the plasma grid, times the area if given, with its units.
-
-    Raises
-    ------
-    ValueError
-        If ``effective_area`` is not a curve along ``wavelength`` or lacks a unit.
     """
     brightness = line_list.gofnt.max(dim=[dim for dim in line_list.gofnt.dims if dim != "transition"])
     units = u.Unit(line_list.gofnt.attrs["units"])

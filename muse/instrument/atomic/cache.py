@@ -91,12 +91,9 @@ def load_or_create_line_list(
 
     Raises
     ------
-    FileNotFoundError
-        If the file is missing and ``create_if_missing`` is `False`.
     ValueError
-        If ``backend`` is unknown, ``abundance`` holds characters that cannot go into a file
-        name, both or neither of ``pressure`` and ``density`` are given, the file does not
-        hold the request, or it is of another CHIANTI version.
+        If ``abundance`` holds characters that cannot go into a file name, or the file is
+        refused.
     """
     request = _PlasmaRequest(temperature, pressure, density)
     bounds = _validate_wavelength_range(wavelength_range)
@@ -179,8 +176,8 @@ def load_or_create_continuum(
 
     Raises
     ------
-    FileNotFoundError, ValueError
-        As for `load_or_create_line_list`, without the CHIANTI version.
+    ValueError
+        As for `load_or_create_line_list`.
     """
     request = _PlasmaRequest(temperature, pressure, density)
     grid = np.asarray(wavelength_grid.to_value(u.AA), dtype=float)

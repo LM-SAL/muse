@@ -125,8 +125,7 @@ def create_simple_vdem(
     Raises
     ------
     ValueError
-        If ``temperature`` is not 3D, a grid is not increasing and evenly spaced, another input
-        does not match its shape or axes, or ``temperature_bin_method`` is unknown. Non-finite
+        If another input does not match the shape or axes of ``temperature``. Non-finite
         values only log a warning, and can propagate NaN into the output.
 
     Notes
@@ -542,8 +541,7 @@ def apply_exposure_time(spectrum: xr.Dataset, exposure_time: u.Quantity) -> xr.D
     Raises
     ------
     ValueError
-        If ``flux`` has no units or is not per unit time, ``exposure_time`` is not a
-        positive scalar, or the spectrum already carries an exposure time.
+        If ``exposure_time`` is not positive, or the spectrum already carries an exposure time.
     """
     flux_unit = require_unit(spectrum, "flux", "spectrum.flux")
     # A data variable counts too: the coordinate would silently replace it.
@@ -587,11 +585,6 @@ def remove_exposure_time(spectrum: xr.Dataset) -> xr.Dataset:
     `xarray.Dataset`
         ``spectrum`` without ``exposure_time``, its ``flux`` divided by it and so per
         second, e.g. ``ph / s`` for ``ph``.
-
-    Raises
-    ------
-    ValueError
-        If ``flux`` has no units or the spectrum carries no exposure time.
     """
     flux_unit = require_unit(spectrum, "flux", "spectrum.flux")
     if "exposure_time" not in spectrum.coords:
@@ -625,11 +618,6 @@ def sum_lines_per_channel(data: xr.Dataset, *, sum_slits: bool = False) -> xr.Da
         too where all lines of the channel share it, and NaN otherwise. Channels keep the
         order they first appear in. With ``sum_slits``, coordinates along ``slit`` are
         dropped.
-
-    Raises
-    ------
-    ValueError
-        If ``data`` has no ``line`` dimension or no ``channel`` coordinate along it.
 
     Notes
     -----
