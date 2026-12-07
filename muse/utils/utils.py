@@ -154,7 +154,6 @@ _EXECUTION_OPTIONS = frozenset(
         "workers",
         "threads",
         "chunked",
-        "chunks",
         "create_if_missing",
         "skip_existing",
         "logT_method",
