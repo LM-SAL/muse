@@ -1,10 +1,3 @@
-"""
-Tests of the response generators on synthetic inputs: a line-list backend and a flat
-continuum stand in for CHIANTI, and a sloped effective area for the instrument.
-
-Only the test marked ``chianti`` reads the database.
-"""
-
 from pathlib import Path
 
 import numpy as np
@@ -687,7 +680,6 @@ def test_generate_sg_continuum_responses(inputs, sg_products, tmp_path):
 
     response = read_response(written[0])
     assert response.sizes["doppler_velocity"] == 2
-    # the dimensions in the order of the line products
     assert response.detector_response.dims == read_response(main).detector_response.dims
     assert response.attrs["continuum_backend"] == "fiasco"
     # the first entry is how its effective area was made, the last this read
@@ -770,10 +762,6 @@ def test_the_generators_on_live_chianti(tmp_path):
 
 
 def test_the_sg_products_follow_the_instrument_defaults_they_are_given(inputs, sg_products, tmp_path):
-    """
-    Every instrument value the SG generators look up comes from ``instrument_defaults``,
-    and the products say the defaults were others.
-    """
     by_channel = {"coords": {"channel": [108, 171, 284]}, "dims": "channel"}
     defaults = evolve(
         DEFAULTS_MUSE,

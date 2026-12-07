@@ -1,7 +1,3 @@
-"""
-Tests for the continuum builders and the fold onto bins.
-"""
-
 import sys
 from types import SimpleNamespace
 from pathlib import Path

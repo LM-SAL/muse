@@ -1,8 +1,3 @@
-"""
-Tests of the cached line lists and continua on synthetic backends: no test reads
-CHIANTI.
-"""
-
 import os
 import contextlib
 

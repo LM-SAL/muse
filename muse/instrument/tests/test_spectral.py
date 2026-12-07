@@ -1,7 +1,3 @@
-"""
-Tests for CHIANTI-line Gaussian spectral responses.
-"""
-
 import numpy as np
 import pytest
 import xarray as xr
@@ -489,10 +485,6 @@ def test_contaminants_take_the_area_at_their_own_wavelengths():
 
 
 def test_inputs_in_other_units_give_the_same_response():
-    """
-    Every input is converted, not taken as Angstrom, km/s, erg cm3 / (s sr) or cm2, and
-    is left as it was.
-    """
     line_list = fake_line_list(1)
     area = fake_effective_area(np.linspace(1.0, 2.0, 20), np.linspace(169.0, 173.0, 20))
     line_list_si = line_list.assign(

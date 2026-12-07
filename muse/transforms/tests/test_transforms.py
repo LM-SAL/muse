@@ -112,7 +112,6 @@ def test_match_fov_does_not_return_a_single_pixel_input_as_is(vdem) -> None:
 def test_match_fov_resamples_offgrid_to_muse_grid(vdem_offgrid) -> None:
     out = match_fov(vdem_offgrid)
     assert dict(out.sizes) == {"logT": 7, "doppler_velocity": 9, "x": WIDTH, "y": 62}
-    # Output spatial axes are remapped onto the MUSE pixel grid.
     assert out.x.attrs["units"] == "arcsec"
     assert out.y.attrs["units"] == "arcsec"
     assert float(out.x[0]) == float(out.y[0]) == 0.0

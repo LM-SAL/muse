@@ -207,9 +207,6 @@ def test_create_aia_effective_area_switches():
 
 @pytest.mark.remote_data
 def test_create_aia_effective_area_matches_aiapy_wavelength_response():
-    """
-    With an epoch and the degradation, the area is aiapy's own wavelength response.
-    """
     response = pytest.importorskip("aiapy.response")
     expected = response.Channel(335 * u.AA).wavelength_response(obstime=Time("2014-01-01"), include_eve_correction=True)
     effective_area = create_aia_effective_area(335 * u.AA, obstime="2014-01-01", include_degradation=True)
