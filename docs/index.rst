@@ -55,8 +55,6 @@ The package is pre-alpha and synthesizes MUSE observations from simulations:
 * Create CHIANTI line lists and continua with fiasco or ChiantiPy, and build, save and load spectrograph and context-imager responses (:func:`muse.instrument.create_spectral_response`, :func:`muse.instrument.read_response`), or whole sets of them with :func:`muse.instrument.generate_sg_responses`, :func:`muse.instrument.generate_sg_continuum_responses` and :func:`muse.instrument.generate_ci_responses`.
 * Synthesize detector spectra with :func:`muse.synthesis.vdem_synthesis`, convert their units with :func:`muse.instrument.transform_flux_units`, and analyze them with :func:`muse.synthesis.calculate_moments`.
 
-The :doc:`example gallery <generated/gallery/index>` walks through this pipeline end to end.
-
 Planned capabilities
 ====================
 
