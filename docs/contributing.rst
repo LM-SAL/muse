@@ -38,9 +38,9 @@ In a conda or micromamba environment named ``muse``:
     $ python -m pytest muse
     $ pre-commit run --all-files
 
-Re-run the ``pip install`` when the extras in ``pyproject.toml`` change: the tests of a missing backend fail rather than skip.
+Re-run the ``pip install`` when the extras in ``pyproject.toml`` change: the tests of a missing backend are skipped, not failed, so a stale environment passes without running them.
 On Linux without an NVIDIA GPU, first install the CPU Torch build (:ref:`muse-installing-torch`) so the ``dev`` extra does not pull the CUDA stack; tox and CI do this with ``UV_TORCH_BACKEND=cpu``.
-``tox -e py314`` builds the locked environment of ``uv.lock`` and is the way to reproduce CI.
+``tox -e py314`` builds its own environment from ``pyproject.toml`` with uv (there is no lock file) and is the way to reproduce CI.
 
 Continuous integration
 ======================
