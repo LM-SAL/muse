@@ -100,6 +100,14 @@ def test_a_missing_cache_can_be_an_error(tmp_path, line_list_calls, continuum_ca
     assert not (tmp_path / "cache").exists()
 
 
+@pytest.mark.skipif(os.name == "nt" or os.geteuid() == 0, reason="the permission bits do not stop this user")
+def test_a_cache_directory_that_cannot_be_written_fails_before_the_creation(tmp_path, line_list_calls):
+    (tmp_path / "cache").mkdir(mode=0o555)
+    with pytest.raises(PermissionError):
+        load_or_create_line_list(tmp_path / "cache", **LINE_LIST, pressure=_pressure([3e15]))
+    assert not line_list_calls
+
+
 def test_a_cache_serves_the_plasma_points_it_holds(tmp_path, continuum_calls):
     load_or_create_continuum(tmp_path, **CONTINUUM, pressure=_pressure([5e15, 3e15, 7e15]))
 

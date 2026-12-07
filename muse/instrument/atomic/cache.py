@@ -4,6 +4,7 @@ Line lists and continua cached as zipped zarr stores, created once and then read
 
 import os
 import re
+import tempfile
 import contextlib
 from pathlib import Path
 from collections.abc import Callable
@@ -301,6 +302,9 @@ def _load_or_create(
         if not create_if_missing:
             msg = f"the {what} cache {path} does not exist, and create_if_missing is False"
             raise FileNotFoundError(msg)
+        # A directory that cannot be written to fails here, not after create(), which can take hours.
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tempfile.TemporaryFile(dir=path.parent).close()
         # Recorded here, so the check below does not rest on what a backend stores.
         created = create().assign_attrs(minimum_abundance=minimum_abundance)
         # One chunk per plasma point and temperature: a call reads only its points, within the compressor limit.
