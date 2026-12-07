@@ -543,8 +543,8 @@ def select_transitions(line_list: xr.Dataset, transitions: Iterable[tuple[str, i
     -------
     `xarray.Dataset`
         A copy with those transitions, in the order of the line list, not of
-        ``transitions``. Its ``transition_selection`` attribute records them, a set in
-        sorted order.
+        ``transitions``. Its ``transition_selection`` attribute records them in the order
+        given, or sorted as text when ``transitions`` is a set.
 
     Raises
     ------
