@@ -788,7 +788,7 @@ def test_the_generators_on_live_chianti(tmp_path):
     sg = _sg(files, tmp_path / "run", **options)
     ci = _ci(files, tmp_path / "run", include_continuum=False, **options)
 
-    assert (len(sg), len(ci)) == (4, 3)
+    assert (len(sg), len(ci)) == (4, 2)  # the imager: its waveband cube in photons and its response in DN
     main = read_response(_only(sg, "FeIX171.073_detector"))
     assert float(main.detector_response.max()) > 0
     # Fe IX 171.073 peaks near logT 5.9: the middle temperature of the grid is the brightest
