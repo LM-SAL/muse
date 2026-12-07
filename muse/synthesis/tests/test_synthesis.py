@@ -439,7 +439,6 @@ def test_vdem_synthesis_rejects_the_legacy_vdop_axis(response, raster) -> None:
     # the other input's doppler_velocity alone: no error, wrong flux. It must fail loudly.
     with pytest.raises(ValueError, match=r"vdem uses the legacy 'vdop' dimension"):
         vdem_synthesis(raster.rename(doppler_velocity="vdop"), response)
-    # read_response keeps the vdop of a legacy response file
     with pytest.raises(ValueError, match=r"response uses the legacy 'vdop' dimension"):
         vdem_synthesis(raster, response.rename(doppler_velocity="vdop"))
 

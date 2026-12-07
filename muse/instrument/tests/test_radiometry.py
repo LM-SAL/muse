@@ -59,7 +59,7 @@ def test_transform_response_units_photons_to_data_numbers():
 
     data_numbers = transform_response_units(photons, "1e-27 cm5 DN / (Angstrom s)", channel=171 * u.AA, gain=gain)
 
-    # Legacy conversion_ph2dn: 12398 eV Angstrom / wavelength / pair energy / gain.
+    # The photon energy, hc = 12398 eV Angstrom over the wavelength, over the pair energy and the gain.
     wavelength = response.wavelength_grid.values
     pair_energy = DEFAULTS_MUSE.pair_energy_SG.sel(channel=171).item().to_value(u.eV / u.electron)
     expected = photons.spectral_response * (12398.0 / wavelength / pair_energy / gain.to_value(u.electron / u.DN))

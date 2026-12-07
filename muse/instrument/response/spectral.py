@@ -158,8 +158,7 @@ def create_spectral_response(
     main_lines = _validate_main_lines(line_names, main_lines)
     if len(main_lines) > 10:
         logger.warning(
-            f"Building a spectral response for {len(main_lines)} main lines may take a while and use a lot of memory. "
-            "If you are only interested in a few lines, pass them in `main_lines`."
+            f"Building a spectral response for {len(main_lines)} main lines may take a while and use a lot of memory."
         )
     if not main_lines and not include_contaminants:
         msg = "main_lines cannot be empty unless include_contaminants=True"

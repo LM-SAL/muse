@@ -99,7 +99,7 @@ def coord_as_unit(ds: xr.Dataset, name: str, target_unit: u.UnitBase | str, labe
         Dataset to inspect.
     name : `str`
         Coordinate name.
-    target_unit : `str`
+    target_unit : `astropy.units.Unit` | `str`
         Astropy unit to convert to.
     label : `str`
         Name used in error messages.

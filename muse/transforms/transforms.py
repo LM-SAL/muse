@@ -74,7 +74,8 @@ def _resample_axis_to_pixel(ds: xr.Dataset, axis: str, pixel_arcsec: float, over
 
     Interpolates up when the target grid is finer, integer-factor averages down when it
     is much coarser, and otherwise sub-interpolates before averaging. A size-1 axis is
-    returned unchanged; ``coord`` must be strictly increasing and roughly evenly spaced.
+    returned unchanged; the ``axis`` coordinate must be strictly increasing, and its
+    spacing is not checked.
 
     Dask inputs stay lazy. Only data variables along ``axis`` are resampled; the
     coordinates along it are dropped (`match_fov` rebuilds ``x`` and ``y``).

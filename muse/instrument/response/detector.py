@@ -122,7 +122,7 @@ def map_response_to_sg_detector(
         separation over ``pixels_between_slits``; required without ``channel``.
     pixels_between_slits : `astropy.units.Quantity`, optional
         Detector pixels between adjacent slits. Required for an explicit
-        multi-slit geometry; unused for a single slit.
+        multi-slit geometry; a single slit still uses it for the default ``dispersion``.
     detector_x_pixels : `int`, optional
         Number of spectral detector pixels. Required when ``channel`` is
         omitted.
