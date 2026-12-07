@@ -37,12 +37,7 @@ _NETCDF_SUFFIXES = {".nc", ".ncdf", ".netcdf"}
 _ZARR_SUFFIXES = {".zarr", ".zip"}
 
 
-def save_response(
-    response: xr.Dataset,
-    response_file: str | Path,
-    *,
-    chunks: Mapping[str, int] | None = None,
-) -> None:
+def save_response(response: xr.Dataset, response_file: str | Path) -> None:
     """
     Save a detector response as Zarr or NetCDF.
 
@@ -53,17 +48,12 @@ def save_response(
     response_file : `str` or `pathlib.Path`
         A zarr store, as a ``.zarr`` directory or one ``.zip`` file, or a netCDF file ending
         in ``.nc``, ``.ncdf`` or ``.netcdf``. An existing one is not overwritten.
-    chunks : mapping of `str` to `int`, optional
-        Per-dimension overrides of the defaults ``line=1``, ``doppler_velocity=20``, ``logT=1``,
-        ``pressure=1``, ``abundance=1`` and whole ``slit``/``detector_x_pixel`` planes. A value
-        larger than its dimension takes the whole dimension.
 
     Raises
     ------
     ValueError
-        If ``response`` is not in the layout `read_response` reads, ``response_file``
-        exists or has an unknown suffix, or ``chunks`` names a dimension ``response`` lacks
-        or a size that is not a positive integer.
+        If ``response`` is not in the layout `read_response` reads, or ``response_file``
+        exists or has an unknown suffix.
     FileExistsError
         If another save publishes ``response_file`` first.
 
@@ -73,7 +63,7 @@ def save_response(
     """
     _validate_response(response, "response")
     response_file = _check_destination(response_file)
-    chunked = response.drop_encoding().chunk(_response_chunks(response, chunks))
+    chunked = response.drop_encoding().chunk(_response_chunks(response))
     _write_atomically(response_file, lambda staging: _write_chunked(chunked, staging, "detector_response"))
 
 
@@ -107,7 +97,7 @@ def _write_chunked(chunked: xr.Dataset, response_file: Path, variable: str) -> N
     )
 
 
-def _response_chunks(response: xr.Dataset, overrides: Mapping[str, int] | None) -> dict[str, int]:
+def _response_chunks(response: xr.Dataset) -> dict[str, int]:
     chunks = {
         name: min(size, response.sizes[name])
         for name, size in _DEFAULT_RESPONSE_CHUNKS.items()
@@ -116,19 +106,6 @@ def _response_chunks(response: xr.Dataset, overrides: Mapping[str, int] | None) 
     for name in ("slit", "detector_x_pixel"):
         if name in response.dims:
             chunks[name] = response.sizes[name]
-    if overrides is None:
-        return chunks
-    if not isinstance(overrides, Mapping):
-        msg = "chunks must be a mapping of dimension names to positive integers"
-        raise TypeError(msg)
-    for name, size in overrides.items():
-        if name not in response.dims:
-            msg = f"chunks contains unknown dimension: {name}"
-            raise ValueError(msg)
-        if isinstance(size, bool) or not isinstance(size, int | np.integer) or size <= 0:
-            msg = f"chunks[{name!r}] must be a positive integer"
-            raise ValueError(msg)
-        chunks[name] = min(int(size), response.sizes[name])
     return chunks
 
 

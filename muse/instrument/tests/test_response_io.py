@@ -144,19 +144,6 @@ def test_overlapping_saves_keep_the_first_completed_response(tmp_path, monkeypat
     assert list(tmp_path.iterdir()) == [path]
 
 
-def test_save_response_accepts_chunk_overrides(tmp_path) -> None:
-    response = _small_response()
-    path = tmp_path / "response.zarr"
-
-    save_response(
-        response, path, chunks={"line": 2, "doppler_velocity": 3, "logT": 2, "slit": 2, "detector_x_pixel": 4}
-    )
-
-    with _open(path, "zarr") as source:
-        chunks = source.detector_response.encoding["chunks"]
-    assert chunks == (2, 3, 2, 2, 4)
-
-
 @pytest.mark.parametrize(
     ("case", "error", "match"),
     [
@@ -174,19 +161,6 @@ def test_save_response_validates_the_response(tmp_path, case, error, match) -> N
 
     with pytest.raises(error, match=match):
         save_response(response, path)
-
-
-@pytest.mark.parametrize(
-    ("chunks", "error", "match"),
-    [
-        ([], TypeError, "mapping"),
-        ({"missing": 1}, ValueError, "unknown dimension"),
-        ({"doppler_velocity": 0}, ValueError, "positive integer"),
-    ],
-)
-def test_save_response_validates_chunk_overrides(tmp_path, chunks, error, match) -> None:
-    with pytest.raises(error, match=match):
-        save_response(_small_response(), tmp_path / "response.zarr", chunks=chunks)
 
 
 def test_read_response_roundtrip_selects_axes(tmp_path) -> None:

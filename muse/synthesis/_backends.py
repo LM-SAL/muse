@@ -130,23 +130,6 @@ def _available_memory_bytes(device: "torch.device") -> int:
     return host_available
 
 
-def torch_to_numpy(torch_tensor: "torch.Tensor") -> np.ndarray:
-    """
-    Convert a `torch.Tensor` to a `numpy.ndarray`, detached and on the CPU.
-
-    Parameters
-    ----------
-    torch_tensor : `torch.Tensor`
-        Torch tensor to convert.
-
-    Returns
-    -------
-    `numpy.ndarray`
-        The converted NumPy array.
-    """
-    return torch_tensor.detach().cpu().numpy()
-
-
 def torch_einsum_chunks(
     vdem: np.ndarray,
     detector_response: np.ndarray,
@@ -261,7 +244,7 @@ def torch_einsum_chunks(
                 chunk.to(torch_device), vdem_indices, response_tensor, response_indices, output_indices
             )
             if host:
-                product = torch_to_numpy(product)
+                product = product.detach().cpu().numpy()
                 if (
                     torch_device.type == "mps" and not product.any() and chunk.any() and response_tensor.any()
                 ):  # pragma: no cover
