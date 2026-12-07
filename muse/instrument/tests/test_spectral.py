@@ -14,9 +14,6 @@ from muse.instrument import create_effective_area
 from muse.instrument.response.spectral import create_log_wavelength_edges, create_spectral_response
 from muse.tests.helpers import fake_effective_area, fake_line_list
 
-pytest.importorskip("numexpr")
-pytest.importorskip("periodictable")
-
 RESPONSE_NORMALIZATION = 1e-27
 DEFAULT_WAVELENGTH_GRID = np.arange(170.0, 172.002, 0.002) * u.AA
 DOPPLER_VELOCITY = np.array([-200.0, 0.0, 200.0]) * u.km / u.s
