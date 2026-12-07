@@ -63,17 +63,10 @@ examples/              sphinx-gallery scripts (looser lint rules)
 
 ## Units & data model
 
-- Quantities use `astropy.units`; converters normalize to canonical unit on construction (e.g. arcsec, Angstrom, km/s). Don't strip units mid-pipeline.
+- **Read `docs/design.rst` before changing code that builds or returns a dataset.** It holds the rules, with their reasons, on units in attrs, immutable datasets and their two finalizers, host xarray options and lineage.
 - Primary containers = `xarray.Dataset`/`DataArray`. Spatial/spectral axes have conventional names: `x`, `y`, `slit`, `step`, `logT`, `doppler_velocity`, `channel`, `line`, `detector_x_pixel`, `detector_wavelength`, `transition`, `logD`.
-- Functions returning dataset record provenance via `add_history(ds, locals(), func)`; preserve when editing pipeline functions — recorded call string asserted in some tests. `add_history` alone owns `history`/`date_created`/`date_modified`/`muse_version`; multi-input results inherit lineage via `add_history(..., sources=(a, b))`. `update_attrs` copies only non-provenance attrs.
-- **Finalize every newly constructed dataset:** preserve its intrinsic attrs, explicitly copy or merge non-provenance source attrs with `update_attrs`, then call `add_history(..., sources=(...))` so every source lineage and the producing call are recorded. For concatenation, choose `combine_attrs` explicitly; never accept xarray's implicit first-input attrs.
-- **Finalizer exception to immutability:** `add_history` and `update_attrs` mutate in place and return `None`; call them only on newly constructed outputs the function owns (name the result first), never on caller-owned inputs.
-- **Treat datasets as immutable; never mutate inputs in place.** Build new objects with `assign`/`assign_coords` — these share underlying arrays (cheap, no large copy). Don't `ds.copy(deep=True)` whole dataset just to add/tweak a coord or attr.
-- **Deep-copy only the one array you overwrite** (`ds.assign(detector_response=ds.detector_response.copy(deep=True))`), never entire dataset.
-- **Attrs shared on shallow copies.** Set attrs on freshly computed `DataArray` before `assign_coords`, or use `.assign_attrs(...)`; don't mutate `ds.var.attrs[...]` on shared object — leaks back to caller.
-- **Never rely on host xarray options.** `import muse` must not call `xr.set_options`, so code runs under whatever options the host set. Consequences: (1) don't assume attrs survive reductions/arithmetic — set attrs explicitly on outputs (or pass `keep_attrs=True` to that one call); (2) pass combine kwargs (`data_vars`, `coords`, `compat`, `join`, `combine_attrs`) explicitly to every `xr.concat`/`xr.merge` — ambiguous defaults raise `FutureWarning` = CI failure.
+- Functions returning dataset record provenance via `add_history(ds, locals(), func)`; preserve when editing pipeline functions — recorded call string asserted in some tests.
 - **For large data, stay lazy** (dask-backed chunked zarr): operations build lazy graph, memory stays bounded, originals untouched until `.compute()`/write.
-- **Validate units at trust boundaries** with `require_unit` (`muse.utils.utils`); compose domain checks on top (see `synthesis._validate_inputs`).
 
 ## Testing
 
