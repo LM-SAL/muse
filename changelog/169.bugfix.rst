@@ -1,1 +1,0 @@
-`muse.synthesis.calculate_moments` computes the velocity and width only from the flux at pixels with a finite Doppler velocity, so a line without a line wavelength, such as the ``contaminants``, now gets NaN for both instead of 0 km/s. Lines with a finite Doppler velocity keep their moments.
