@@ -362,13 +362,7 @@ def generate_sg_continuum_responses(
                     **_detector_kwargs(area, "SG", instrument_defaults),
                 )
                 mapped = map_response_to_sg_detector(photons, channel=channel, instrument_defaults=instrument_defaults)
-                run.write(
-                    mapped.assign(effective_area=_curve(area)),
-                    names["continuum"],
-                    save_response,
-                    abundance=abundance,
-                    effective_area_file=area.attrs["effective_area_file"],
-                )
+                run.write(mapped, names["continuum"], save_response, area, abundance)
         return run.products()
 
 
@@ -697,21 +691,25 @@ class _Run:
             digest.update(f"{name}={_written_in_full(values[name])};".encode())
         return digest.hexdigest()[:12]
 
-    def write(self, dataset: xr.Dataset, name: str, save: Callable, **attrs) -> None:
+    def write(self, dataset: xr.Dataset, name: str, save: Callable, area: xr.Dataset, abundance: str) -> None:
         """
-        Write ``dataset`` with ``save`` as the product ``name``, unless it is kept.
+        Write ``dataset`` with ``save`` as the product ``name`` of ``area`` and
+        ``abundance``, unless it is kept.
         """
         if name in self._done:
             logger.info(f"Keeping the existing {self._done[name].name}")
             return
         # One dimension order for every product, whatever order its parts came in.
-        dataset = dataset.transpose(
-            "line", "doppler_velocity", "logT", self.request.plasma_dim, ..., missing_dims="ignore"
-        ).assign_attrs(
-            author=self.author,
-            effective_area_label=self.effective_area_label,
-            settings_digest=self._settings_digests[name],
-            **attrs,
+        dataset = (
+            dataset.assign(effective_area=_curve(area))
+            .transpose("line", "doppler_velocity", "logT", self.request.plasma_dim, ..., missing_dims="ignore")
+            .assign_attrs(
+                author=self.author,
+                effective_area_label=self.effective_area_label,
+                settings_digest=self._settings_digests[name],
+                abundance=abundance,
+                effective_area_file=area.attrs["effective_area_file"],
+            )
         )
         add_history(dataset, self.settings, self.generator)
         save(dataset, self._paths[name])
@@ -762,9 +760,8 @@ def _write_sg_products(
         return transform_response_units(response, _PHOTON_UNITS, channel=channel, detector="SG", **detector_kwargs)
 
     def write(cube: xr.Dataset, on_detector: xr.Dataset, tag: str) -> None:
-        attrs = {"abundance": abundance, "effective_area_file": area.attrs["effective_area_file"]}
-        run.write(cube.assign(effective_area=curve), names[tag, "waveband"], save_spectral_response, **attrs)
-        run.write(on_detector.assign(effective_area=curve), names[tag, "detector"], save_response, **attrs)
+        run.write(cube, names[tag, "waveband"], save_spectral_response, area, abundance)
+        run.write(on_detector, names[tag, "detector"], save_response, area, abundance)
 
     main = photon_response(line_list, main_lines=main_lines)
     for line in main_lines:
@@ -856,12 +853,11 @@ def _write_ci_products(
 
     detector_kwargs = _detector_kwargs(area, "CI", instrument_defaults)
     photons = transform_response_units(cube, _PHOTON_UNITS, channel=channel, detector="CI", **detector_kwargs)
-    attrs = {"abundance": abundance, "effective_area_file": area.attrs["effective_area_file"]}
-    run.write(photons.assign(effective_area=curve), names["waveband"], save_spectral_response, **attrs)
+    run.write(photons, names["waveband"], save_spectral_response, area, abundance)
     # In DN alone: an integral in photons has lost the wavelengths its DN depend on.
     in_dn = transform_response_units(photons, _DN_UNITS, channel=channel, detector="CI", **detector_kwargs)
     on_detector = map_response_to_ci_detector(in_dn, channel=channel)
-    run.write(on_detector.assign(effective_area=curve), names["response_DN"], save_response, **attrs)
+    run.write(on_detector, names["response_DN"], save_response, area, abundance)
 
 
 def _line_list_loader(

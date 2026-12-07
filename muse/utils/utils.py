@@ -160,7 +160,6 @@ _EXECUTION_OPTIONS = frozenset(
         "logT_method",
         "doppler_velocity_method",
         "device",
-        "progress",
     }
 )
 

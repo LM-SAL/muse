@@ -45,33 +45,38 @@ class FrozenDict(dict):
         return (type(self), (dict(self),))
 
 
-def _required_quantity(unit):
+def _quantity(unit):
     """
-    Converter to a read-only `astropy.units.Quantity` in ``unit``.
+    Converter to a read-only `astropy.units.Quantity` in ``unit``; `None` passes
+    through.
     """
 
     def to_unit(value):
-        return _readonly_quantity(value, unit)
+        quantity = u.Quantity(value).to(unit)
+        _set_readonly(quantity)
+        return quantity
 
-    return to_unit
-
-
-def _quantity(unit):
-    """
-    Like `_required_quantity`, but `None` passes through.
-    """
-    return converters.optional(_required_quantity(unit))
+    return converters.optional(to_unit)
 
 
 def _data_array(unit=None):
     """
-    Converter to a read-only copy of an `xarray.DataArray`, in ``unit`` when given.
-
+    Converter to a read-only copy of an `xarray.DataArray`, in ``unit`` when given;
     `None` passes through.
     """
 
     def to_unit(value):
-        return _readonly_data_array(value, unit)
+        data_array = value.copy(deep=True)
+        if unit is not None:
+            quantity = u.Quantity(data_array.data)
+            if quantity.unit == u.dimensionless_unscaled:
+                msg = f"DataArray values must have units convertible to {unit}"
+                raise u.UnitsError(msg)
+            data_array.data = quantity.to(unit)
+        _set_readonly(data_array.data)
+        for coord in data_array.coords.values():
+            _set_readonly(coord.data)
+        return data_array
 
     return converters.optional(to_unit)
 
@@ -109,37 +114,11 @@ def _set_readonly(value):
         value.setflags(write=False)
 
 
-def _readonly_quantity(value, unit):
-    quantity = u.Quantity(value).to(unit)
-    _set_readonly(quantity)
-    return quantity
-
-
-def _readonly_data_array(value, unit=None):
-    data_array = value.copy(deep=True)
-    if unit is not None:
-        quantity = u.Quantity(data_array.data)
-        if quantity.unit == u.dimensionless_unscaled:
-            msg = f"DataArray values must have units convertible to {unit}"
-            raise u.UnitsError(msg)
-        data_array.data = quantity.to(unit)
-    _set_readonly(data_array.data)
-    for coord in data_array.coords.values():
-        _set_readonly(coord.data)
-    return data_array
-
-
-def _eq_optional(equal):
-    """
-    Wrap an equality function so `None` only equals `None`.
-    """
-
-    def compare(a, b):
-        if a is None or b is None:
-            return a is b
-        return bool(equal(a, b))
-
-    return compare
+def _data_arrays_equal(a, b):
+    # None equals None alone.
+    if a is None or b is None:
+        return a is b
+    return bool(a.equals(b))
 
 
 def _channel_coordinates(data_array, name, dimension="channel"):
@@ -157,7 +136,7 @@ def _channel_coordinates(data_array, name, dimension="channel"):
     return tuple(np.asarray(data_array.coords[dimension].values).tolist())
 
 
-_data_array_eq = cmp_using(eq=_eq_optional(lambda a, b: a.equals(b)), class_name="_DataArrayEq")
+_data_array_eq = cmp_using(eq=_data_arrays_equal, class_name="_DataArrayEq")
 
 
 @define(frozen=True, kw_only=True, hash=False)

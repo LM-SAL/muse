@@ -12,7 +12,6 @@ import numexpr
 import numpy as np
 import xarray as xr
 from threadpoolctl import threadpool_info, threadpool_limits
-from zarr.storage import ZipStore
 
 import astropy.units as u
 
@@ -24,7 +23,7 @@ from muse.instrument.atomic.linelist import (
     create_fiasco_line_list,
 )
 from muse.log import logger
-from muse.utils.utils import _to_zarr, _write_atomically
+from muse.utils.utils import _open_dataset_file, _to_zarr, _write_atomically
 
 __all__ = ["load_or_create_continuum", "load_or_create_line_list"]
 
@@ -322,9 +321,7 @@ def _load_or_create(
         _write_atomically(path, lambda staging: _to_zarr(created, staging, encoding=encoding), overwrite=True)
     logger.info(f"Reading the {what} from {path}")
     # Read back also when just created, so the first call returns what later ones will; lazily, for the part asked.
-    store = ZipStore(path, mode="r")
-    try:
-        cached = xr.open_zarr(store, consolidated=False, chunks=None, decode_coords="all")
+    with _open_dataset_file(path, decode_coords="all") as cached:
         if cached.attrs.get("minimum_abundance") != minimum_abundance:
             problem = (
                 f"was created with the minimum abundance {cached.attrs.get('minimum_abundance')}, "
@@ -341,8 +338,6 @@ def _load_or_create(
             msg = f"the {what} cache {path} {problem}; delete it or use another cache directory"
             raise ValueError(msg)
         return request.select(cached).load()
-    finally:
-        store.close()
 
 
 @contextlib.contextmanager
