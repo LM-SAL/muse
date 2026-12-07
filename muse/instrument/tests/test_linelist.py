@@ -439,5 +439,8 @@ def test_select_transitions():
     doublet = select_transitions(line_list, [("he_2", 1, 3), ("he_2", 1, 4)])
     assert doublet.wavelength.values.tolist() == [303.786, 303.785]
     assert doublet.attrs["transition_selection"] == '["he_2 1-3", "he_2 1-4"]'
+    # a set has no order of its own, so its record is sorted
+    unordered = select_transitions(line_list, {("he_2", 1, 4), ("fe_9", 1, 13), ("he_2", 1, 3)})
+    assert unordered.attrs["transition_selection"] == '["fe_9 1-13", "he_2 1-3", "he_2 1-4"]'
     # the input is left as it was: a full line list must not be marked as a selection
     assert "transition_selection" not in line_list.attrs

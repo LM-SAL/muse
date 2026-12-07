@@ -922,7 +922,7 @@ def _line_list_loader(
     line_list_file: str | Path | None,
     backend: str,
     transition_boosts: Mapping | None,
-    transition_selection: Iterable | None,
+    transition_selection: Collection | None,
 ) -> Callable[[str], xr.Dataset]:
     """
     Check the line-list options, and return the loader of one abundance's line list;
@@ -948,7 +948,8 @@ def _line_list_loader(
     if line_list_file is None:
         # None for an SG default, set by its area's waveband; else the range in Angstrom, whatever unit it came in.
         run._shaping["line_list_wavelength_range"] = None if wavelength_range is None else u.Quantity(bounds, u.AA)
-    transition_selection = list(transition_selection or [])
+    # Not made a list: select_transitions sorts a set, which a list would freeze in the order of the hash seed.
+    transition_selection = transition_selection or []
     # Before a line list is created; checked again where a transition is matched.
     for transition in (*(transition_boosts or {}), *transition_selection):
         if not isinstance(transition, tuple | list) or len(transition) != 3:

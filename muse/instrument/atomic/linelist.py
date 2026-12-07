@@ -543,14 +543,16 @@ def select_transitions(line_list: xr.Dataset, transitions: Iterable[tuple[str, i
     -------
     `xarray.Dataset`
         A copy with those transitions, in the order of the line list, not of
-        ``transitions``. Its ``transition_selection`` attribute records them.
+        ``transitions``. Its ``transition_selection`` attribute records them, a set in
+        sorted order.
 
     Raises
     ------
     ValueError
         If an entry is not such a tuple, or matches no transition or more than one.
     """
-    transitions = list(transitions)
+    # A set has no order of its own: sorted, so that its record is the same from run to run.
+    transitions = sorted(transitions, key=str) if isinstance(transitions, set | frozenset) else list(transitions)
     keep = xr.zeros_like(line_list.wavelength, dtype=bool)
     for transition in transitions:
         keep = keep | _match_transition(line_list, transition)
