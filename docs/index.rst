@@ -29,7 +29,7 @@ Use it to build instrument responses, synthesize spectra from solar simulations,
         :link: reference/index
         :link-type: doc
 
-        Explore the package's functions and data model.
+        Look up the functions and classes of each module.
 
 .. toctree::
     :hidden:
@@ -52,7 +52,7 @@ The package is pre-alpha and synthesizes MUSE observations from simulations:
 
 * Build a Velocity-Differential Emission Measure (VDEM) from a simulation cube with :func:`muse.synthesis.create_simple_vdem`.
 * Match a VDEM to the MUSE field of view and raster geometry with :func:`muse.transforms.match_fov`, :func:`muse.transforms.reshape_x_to_slit_step`, and :func:`muse.transforms.reshape_slit_step_to_x`.
-* Create CHIANTI line lists and continua with fiasco or ChiantiPy, and build, save and load spectrograph and context-imager responses (:func:`muse.instrument.create_spectral_response`, :func:`muse.instrument.read_response`), or all of them at once with :func:`muse.instrument.generate_sg_responses`.
+* Create CHIANTI line lists and continua with fiasco or ChiantiPy, and build, save and load spectrograph and context-imager responses (:func:`muse.instrument.create_spectral_response`, :func:`muse.instrument.read_response`), or whole sets of them with :func:`muse.instrument.generate_sg_responses`, :func:`muse.instrument.generate_sg_continuum_responses` and :func:`muse.instrument.generate_ci_responses`.
 * Synthesize detector spectra with :func:`muse.synthesis.vdem_synthesis`, convert their units with :func:`muse.instrument.transform_flux_units`, and analyze them with :func:`muse.synthesis.calculate_moments`.
 
 The :doc:`example gallery <generated/gallery/index>` walks through this pipeline end to end.

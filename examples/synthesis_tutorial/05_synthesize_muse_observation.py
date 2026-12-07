@@ -59,7 +59,7 @@ print(vdem_raster)
 ##############################################################################
 # :func:`muse.synthesis.vdem_synthesis` multiplies the VDEM by the response at
 # each ``(logT, doppler_velocity)`` point and sums the ``sum_over`` dimension.
-# The spectrum will then have ``line``, the spatial ``y``, ``slit`` and ``step``,
+# The spectrum will then have ``line``, ``pressure``, the spatial ``y``, ``slit`` and ``step``,
 # and ``detector_x_pixel`` dimensions, with a ``detector_wavelength`` per pixel and slit.
 #
 # This works for any response (MUSE, EIS, EUVST, etc) and any VDEM, or DEM for a

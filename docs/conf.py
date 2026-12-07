@@ -15,7 +15,7 @@ from packaging.version import Version
 # -- Read the Docs Specific Configuration --------------------------------------
 
 # This needs to be done before anything is imported
-# tqdm reads TQDM_* at import time; keep progress bars out of the captured gallery output.
+# tqdm, which parfive and eclipse use, reads TQDM_* at import time; keep its bars out of the captured gallery output.
 os.environ.setdefault("TQDM_DISABLE", "1")
 on_rtd = os.environ.get("READTHEDOCS", None) == "True"
 if on_rtd:
@@ -105,7 +105,7 @@ default_role = "py:obj"
 
 # Enable and configure nitpicky mode
 nitpicky = True
-# This is not used. See docs/nitpick-exceptions file for the actual listing.
+# Filled from the docs/nitpick-exceptions file.
 nitpick_ignore = []
 with Path("nitpick-exceptions").open() as nitpick_exceptions:
     for line in nitpick_exceptions:

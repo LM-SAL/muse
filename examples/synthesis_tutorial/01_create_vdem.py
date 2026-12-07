@@ -12,7 +12,7 @@ as a function of temperature, velocity and position, from a MURaM simulation.
 
 .. note::
 
-    This example is not run in the gallery, as it needs a lot of memory, so it shows no plot.
+    This example is not run in the gallery, as it needs a large download, so it shows no plot.
 """
 
 import matplotlib.pyplot as plt

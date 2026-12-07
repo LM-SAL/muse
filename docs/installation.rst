@@ -101,7 +101,6 @@ Then install ``muse``:
     $ conda install -c conda-forge musepy-lmsal
 
 The conda-forge package is named ``musepy-lmsal``, but you import it in Python as ``muse``.
-For Jupyter notebooks, also install ``ipywidgets`` and ``itables``.
 Check the installation with:
 
 .. code-block:: bash

@@ -72,7 +72,7 @@ Reconfiguring process-wide state would change the host application and every oth
 
 **Consequences.** ``muse`` code runs under the host's xarray options, so:
 
-- Never assume attrs survive a reduction or arithmetic (the host may set ``keep_attrs=False``, and the test suite does).
+- Never assume attrs survive a reduction or arithmetic (the host may set ``keep_attrs=False``).
   Set the attrs you need on the result, or pass ``keep_attrs=True`` to that call.
   :func:`muse.utils.require_unit` re-validates the units at every boundary.
 - Pass ``data_vars``, ``coords``, ``compat``, ``join`` and ``combine_attrs`` to every ``xarray.concat`` and ``xarray.merge``.
