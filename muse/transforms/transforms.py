@@ -220,12 +220,12 @@ def match_fov(
 
     Notes
     -----
-    An input whose measurable axes already have the pixel spacing is not resampled, and is
-    returned unchanged when it needs no rotation, crop or extension. When one axis has a
-    single point, the resolution is decided on the other alone; a size-1 axis, or one
-    with the pixel spacing, is never resampled. Resampling interpolates up, averages down by an integer factor, or
-    oversamples and averages, before the crop or extension. It centres pixel ``k`` ``k``
-    pixels from the input's first sample, whose value the first pixel takes.
+    An input whose measurable axes already have the pixel spacing is returned unchanged
+    when it needs no rotation, crop or extension. When one axis has a single point, the
+    resolution is decided on the other alone; a size-1 axis, or one with the pixel
+    spacing, is never resampled. Resampling comes before the crop or extension, and
+    centres pixel ``k`` ``k`` pixels from the input's first sample, whose value the first
+    pixel takes.
     """
     if extent not in ("extend", "crop", "keep"):
         msg = f"Unsupported extent {extent!r}; use 'extend', 'crop', or 'keep'"

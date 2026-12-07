@@ -76,8 +76,7 @@ def load_or_create_line_list(
         Refuse a line list of another CHIANTI version than this, e.g. ``"11.0.2"``, as the
         file name does not carry it; by default any version is accepted.
     workers : `int`, optional
-        Processes the fiasco backend splits the ions over, by default 1; ``-1`` uses every
-        CPU this process may run on. Ignored by ``"chianti"``.
+        As for `muse.instrument.create_fiasco_line_list`; ignored by ``"chianti"``.
     threads : `int`, optional
         Upper limit on the BLAS, OpenMP and numexpr threads during the call, by default 4,
         and at most the CPUs this process may use; a pool set lower stays as it is.

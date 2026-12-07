@@ -55,10 +55,6 @@ def save_response(response: xr.Dataset, response_file: str | Path) -> None:
         If ``response`` is not in the layout `read_response` reads.
     FileExistsError
         If another save publishes ``response_file`` first.
-
-    Notes
-    -----
-    Zarr uses Blosc/Zstd level 3 with bit-shuffle, netCDF zlib level 1 with shuffle.
     """
     _validate_response(response, "response")
     response_file = _check_destination(response_file)
@@ -159,10 +155,8 @@ def read_response(
     number_of_slits : `int`, optional
         Keep the first ``number_of_slits`` slits, relabelled from 0, e.g. to match a raster
         from `muse.transforms.reshape_x_to_slit_step`. By default all.
-    logT_method : `str`, optional
-        Interpolation method for ``logT``, by default "nearest".
-    doppler_velocity_method : `str`, optional
-        Interpolation method for ``doppler_velocity``, by default "linear".
+    logT_method, doppler_velocity_method : `str`, optional
+        Interpolation methods, by default ``"nearest"`` and ``"linear"``.
     chunked : `bool`, optional
         If `True`, dask-backed with the on-disk chunks, so the response stays lazy and memory
         bounded through resampling and synthesis. By default `False`: numpy arrays read on

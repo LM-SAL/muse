@@ -163,11 +163,9 @@ def generate_sg_responses(
         call that stopped halfway; one made with other settings raises. By default an
         existing product raises.
     workers : `int`, optional
-        Processes the fiasco backend splits the ions over, by default 1; ``-1`` uses every
-        CPU this process may run on. Unused by ChiantiPy.
+        As for `muse.instrument.create_fiasco_line_list`; unused by ChiantiPy.
     threads : `int`, optional
-        Upper limit on the BLAS, OpenMP and numexpr threads during the call, by default 4,
-        and at most the CPUs this process may use; a pool set lower stays as it is.
+        As for `muse.instrument.load_or_create_line_list`.
 
     Returns
     -------
@@ -296,15 +294,11 @@ def generate_sg_continuum_responses(
         By default -1000 to 1000 km / s in steps of 200 km / s.
     wavelength_step : `astropy.units.Quantity`, optional
         Sampling of the fine grid, by default 0.01 Angstrom.
-    minimum_abundance : `float`, optional
-        Elements less abundant than this are left out of the continuum, by default 1e-21.
     continuum_backend : {"chianti", "fiasco"}, optional
         What creates a missing continuum, by default ``"fiasco"``.
-    cache_directory : `str` or `pathlib.Path`, optional
-        Where `muse.instrument.load_or_create_continuum` stores the continua, by default
-        ``output_directory / "cache"``.
-    create_if_missing, skip_existing, workers, threads
-        As for `generate_sg_responses`, for the continuum in place of the line list.
+    minimum_abundance, cache_directory, create_if_missing, skip_existing, workers, threads
+        As for `generate_sg_responses`, for the continuum of
+        `muse.instrument.load_or_create_continuum` in place of the line list.
 
     Returns
     -------
@@ -425,9 +419,8 @@ def generate_ci_responses(
         Whether the continuum goes into the products, by default `True`.
     continuum_backend : {"chianti", "fiasco"}, optional
         What creates a missing continuum, by default ``"fiasco"``.
-    minimum_abundance : `float`, optional
-        Elements less abundant than this are left out of the line list and the continuum, by
-        default 1e-21.
+    minimum_abundance
+        As for `generate_sg_responses`, for the line list and the continuum alike.
     line_list_backend
         As for `generate_sg_responses`.
     line_list_wavelength_range : `astropy.units.Quantity`, optional
@@ -435,10 +428,7 @@ def generate_ci_responses(
         file to separate calls, so that they share one cached line list.
     transition_boosts, transition_selection
         As for `generate_sg_responses`.
-    cache_directory : `str` or `pathlib.Path`, optional
-        Where the line lists and the continua are stored, by default
-        ``output_directory / "cache"``.
-    create_if_missing, skip_existing, workers, threads
+    cache_directory, create_if_missing, skip_existing, workers, threads
         As for `generate_sg_responses`, for the line list and the continuum alike.
 
     Returns

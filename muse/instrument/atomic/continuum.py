@@ -52,13 +52,10 @@ def create_chianti_continuum(
 
     Parameters
     ----------
-    temperature, density, pressure
+    temperature, density, pressure, abundance
         As for `create_chianti_line_list`.
     wavelength_grid : `astropy.units.Quantity`
         Increasing wavelengths the continuum is evaluated at.
-    abundance : `str`, optional
-        CHIANTI abundance name; by default ChiantiPy's. The name used is recorded in the
-        ``abundance`` attribute.
     minimum_abundance : `float`, optional
         Elements with an abundance relative to hydrogen below this are skipped, by default
         1e-21.
@@ -77,10 +74,6 @@ def create_chianti_continuum(
     RuntimeError
         If no ion contributed free-free or free-bound emission: ``minimum_abundance``
         excludes every element, or the database is not where ``XUVTOP`` points.
-
-    Notes
-    -----
-    The ``XUVTOP`` environment variable must point to a local CHIANTI database.
     """
     call_inputs = dict(locals())
     temperature, plasma_grid, wavelength_grid = _validate_continuum_inputs(
@@ -182,20 +175,17 @@ def create_fiasco_continuum(
     """
     Compute the free-free, free-bound and two-photon continuum with fiasco.
 
-    Built on ``fiasco.IonCollection``, with the output of `create_chianti_continuum`.
-    fiasco :cite:p:`fiasco` reads the CHIANTI atomic database
-    :cite:p:`dere_1997,dufresne_2024`.
+    Built on ``fiasco.IonCollection``, with the output of `create_chianti_continuum` and
+    the requirements of `create_fiasco_line_list`. fiasco :cite:p:`fiasco` reads the
+    CHIANTI atomic database :cite:p:`dere_1997,dufresne_2024`.
 
     Parameters
     ----------
     temperature, wavelength_grid, density, pressure, abundance, minimum_abundance
         As for `create_chianti_continuum`, but ``abundance`` defaults to fiasco's, which
         need not be ChiantiPy's.
-    workers : `int`, optional
-        Processes that share the ions, by default 1; ``-1`` uses every CPU this process
-        may run on.
-    hdf5_dbase_root : `str` or `pathlib.Path`, optional
-        fiasco's HDF5 database; by default its configured one.
+    workers, hdf5_dbase_root
+        As for `create_fiasco_line_list`.
 
     Returns
     -------
@@ -207,11 +197,6 @@ def create_fiasco_continuum(
     RuntimeError
         If fiasco loaded no ion: ``minimum_abundance`` excludes every element, or the HDF5
         database lacks them.
-
-    Notes
-    -----
-    Needs fiasco, and joblib when ``workers`` is not 1; ``pip install muse[fiasco]`` brings
-    both.
     """
     call_inputs = dict(locals())
     temperature, plasma_grid, wavelength_grid = _validate_continuum_inputs(

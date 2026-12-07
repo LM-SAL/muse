@@ -114,21 +114,21 @@ def map_response_to_sg_detector(
         With ``spectral_response``, ``wavelength_grid`` and ``line_wavelength``.
     channel : `astropy.units.Quantity`, optional
         Nominal MUSE SG channel wavelength, e.g. 171 Angstrom; fills omitted geometry
-        from ``instrument_defaults`` and is recorded on the output.
+        from ``instrument_defaults`` and is recorded on the output. Without it,
+        ``number_of_slits``, ``dispersion``, ``detector_x_pixels`` and ``wavelength_start``
+        are required.
     number_of_slits : `int`, optional
-        Number of simultaneous slits. Required when ``channel`` is omitted.
+        Number of simultaneous slits.
     dispersion : `astropy.units.Quantity`, optional
         Wavelength step between adjacent detector pixels. If `None`, the channel's slit
-        separation over ``pixels_between_slits``; required without ``channel``.
+        separation over ``pixels_between_slits``.
     pixels_between_slits : `astropy.units.Quantity`, optional
         Detector pixels between adjacent slits. Required for an explicit
         multi-slit geometry; a single slit still uses it for the default ``dispersion``.
     detector_x_pixels : `int`, optional
-        Number of spectral detector pixels. Required when ``channel`` is
-        omitted.
+        Number of spectral detector pixels.
     wavelength_start : `astropy.units.Quantity`, optional
-        Wavelength at detector pixel zero for slit zero. Required when
-        ``channel`` is omitted.
+        Wavelength at detector pixel zero for slit zero.
     instrument_defaults : `~muse.variables_schema.InstrumentDefaults`, optional
         Where a ``channel`` takes its geometry from, by default
         `~muse.variables.DEFAULTS_MUSE`.

@@ -618,12 +618,6 @@ def sum_lines_per_channel(data: xr.Dataset, *, sum_slits: bool = False) -> xr.Da
         too where all lines of the channel share it, and NaN otherwise. Channels keep the
         order they first appear in. With ``sum_slits``, coordinates along ``slit`` are
         dropped.
-
-    Notes
-    -----
-    A channel whose lines differ in wavelength has no single photon energy: convert photons
-    to electrons or DN with `muse.instrument.transform_flux_units` before this sum, or after
-    it with ``wavelength="detector_wavelength"`` while the slits are not summed.
     """
     if "line" not in data.dims or "channel" not in data.coords or data.channel.dims != ("line",):
         msg = "data must have a line dimension and a channel coordinate along it"
