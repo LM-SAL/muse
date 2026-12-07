@@ -1,1 +1,0 @@
-The AIA 94 Å examples build their response with ``create_aia_effective_area`` and average each line over its bin; the former examples sampled lines at bin centers, which made the image 3.6 times too faint.

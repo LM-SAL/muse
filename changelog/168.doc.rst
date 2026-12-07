@@ -1,1 +1,0 @@
-The documentation of ``map_response_to_sg_detector`` now says that it samples the spectral response at pixel centers rather than integrating over each pixel, so lines narrower than about a pixel are not resolved accurately.
