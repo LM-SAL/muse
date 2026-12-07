@@ -18,7 +18,6 @@ from muse.instrument.atomic import cache
 from muse.instrument.atomic.backends import _MINIMUM_ABUNDANCE, _validate_plasma_inputs
 from muse.instrument.atomic.cache import load_or_create_continuum, load_or_create_line_list
 from muse.tests.helpers import fake_continuum, fake_line_list
-from muse.utils.utils import _open_dataset_file, _to_zarr
 
 TEMPERATURE = 10 ** np.array([5.5, 6.0, 6.5]) * u.K
 LINE_LIST = {"abundance": "a", "wavelength_range": [150, 192] * u.AA, "temperature": TEMPERATURE}
@@ -84,7 +83,7 @@ def test_the_file_names_say_what_the_files_hold(tmp_path):
 
 def test_nearby_line_list_ranges_use_distinct_caches(tmp_path, line_list_calls):
     options = {**LINE_LIST, "pressure": _pressure([3e15])}
-    original = load_or_create_line_list(tmp_path, **options)
+    load_or_create_line_list(tmp_path, **options)
     wider = load_or_create_line_list(tmp_path, **{**options, "wavelength_range": [149.9998, 192] * u.AA})
     equivalent = load_or_create_line_list(tmp_path, **{**options, "wavelength_range": [14.99998, 19.2] * u.nm})
 
@@ -92,35 +91,8 @@ def test_nearby_line_list_ranges_use_distinct_caches(tmp_path, line_list_calls):
         [150, 192],
         [149.9998, 192],
     ]
-    recorded = []
-    for path in sorted(tmp_path.glob("*.zarr.zip")):
-        with _open_dataset_file(path) as cached:
-            recorded.append(cached.attrs["wavelength_range_angstrom"])
-    assert sorted(recorded) == [[149.9998, 192], [150, 192]]
-    # The cache's record stays out of the line list, and so out of the products made from it.
-    assert "wavelength_range_angstrom" not in original.attrs
+    assert len(list(tmp_path.glob("*.zarr.zip"))) == 2
     xr.testing.assert_identical(wider, equivalent)
-
-
-@pytest.mark.parametrize(
-    ("stored_range", "said"),
-    [(None, "records no wavelength range"), ([149.9998, 192], "records the wavelength range")],
-)
-def test_line_list_cache_requires_matching_recorded_limits(tmp_path, line_list_calls, stored_range, said):
-    options = {**LINE_LIST, "pressure": _pressure([3e15])}
-    load_or_create_line_list(tmp_path, **options)
-    (path,) = tmp_path.glob("*.zarr.zip")
-    with _open_dataset_file(path) as opened:
-        cached = opened.load()
-    del cached.attrs["wavelength_range_angstrom"]
-    if stored_range is not None:
-        cached.attrs["wavelength_range_angstrom"] = stored_range
-    path.unlink()
-    _to_zarr(cached, path)
-
-    with pytest.raises(ValueError, match=said):
-        load_or_create_line_list(tmp_path, **options)
-    assert len(line_list_calls) == 1
 
 
 @pytest.mark.parametrize(
@@ -215,20 +187,6 @@ def test_the_requested_values_come_back_bit_for_bit(tmp_path, continuum_calls):
     assert continuum.pressure.values.tolist() == requested
     assert continuum.pressure.attrs["units"] == "K / cm3"
     assert len(continuum_calls) == 1
-
-
-@pytest.mark.usefixtures("line_list_calls")
-def test_a_cache_of_muse_0_3_is_refused(tmp_path):
-    kwargs = {**LINE_LIST, "pressure": _pressure([3e15])}
-    load_or_create_line_list(tmp_path, **kwargs)
-    (path,) = tmp_path.glob("line_list_*.zarr.zip")
-    with _open_dataset_file(path) as current:
-        old = current.load().rename({"transition": "trans_index"})
-    path.unlink()
-    _to_zarr(old, path)
-
-    with pytest.raises(ValueError, match=r"was written by muse 0\.3, with its transitions along trans_index"):
-        load_or_create_line_list(tmp_path, **kwargs)
 
 
 @pytest.mark.usefixtures("line_list_calls")

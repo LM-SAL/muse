@@ -56,8 +56,7 @@ def load_or_create_line_list(
     The file is ``line_list_<backend>_<lower>-<upper>A_<abundance>[_density].zarr.zip``,
     with ``_density`` for a density grid. A file with more plasma points than requested
     serves the requested ones. One on other temperatures, missing a requested plasma point
-    or with another minimum abundance is refused and left in place. Older cache files
-    without recorded wavelength limits must be rebuilt.
+    or with another minimum abundance is refused and left in place.
 
     While a file is created, ``<file>.lock`` beside it names the creating process, and
     another call for that file raises instead of waiting. A killed process leaves the
@@ -126,19 +125,13 @@ def load_or_create_line_list(
             wavelength_range=u.Quantity(bounds, u.AA),
             minimum_abundance=minimum_abundance,
             **({"workers": workers} if backend == "fiasco" else {}),
-        ).assign_attrs(wavelength_range_angstrom=list(bounds))
+        )
 
     with _limited_threads(threads):
         line_list = _load_or_create(
-            path,
-            create,
-            request,
-            minimum_abundance,
-            create_if_missing=create_if_missing,
-            what="line list",
-            wavelength_range=bounds,
+            path, create, request, minimum_abundance, create_if_missing=create_if_missing, what="line list"
         )
-    # The cache's own record, not a property of the products made from it.
+    # A record some cache files carry of their own range: not a property of the products made from them.
     line_list.attrs.pop("wavelength_range_angstrom", None)
     found = str(line_list.attrs.get("chianti_version"))
     if chianti_version is not None and found != chianti_version:
@@ -313,7 +306,6 @@ def _load_or_create(
     create_if_missing: bool,
     what: str,
     wavelength_grid: np.ndarray | None = None,
-    wavelength_range: tuple[float, float] | None = None,
 ) -> xr.Dataset:
     """
     Create the file if missing, read it, check it against the request and return the
@@ -345,21 +337,10 @@ def _load_or_create(
     store = ZipStore(path, mode="r")
     try:
         cached = xr.open_zarr(store, consolidated=False, chunks=None, decode_coords="all")
-        if "trans_index" in cached.dims:
-            problem = "was written by muse 0.3, with its transitions along trans_index"
-        elif cached.attrs.get("minimum_abundance") != minimum_abundance:
+        if cached.attrs.get("minimum_abundance") != minimum_abundance:
             problem = (
                 f"was created with the minimum abundance {cached.attrs.get('minimum_abundance')}, "
                 f"not the requested {minimum_abundance}"
-            )
-        elif wavelength_range is not None and "wavelength_range_angstrom" not in cached.attrs:
-            problem = "records no wavelength range (it was made by an earlier muse)"
-        elif wavelength_range is not None and not np.array_equal(
-            cached.attrs["wavelength_range_angstrom"], wavelength_range
-        ):
-            problem = (
-                f"records the wavelength range {cached.attrs['wavelength_range_angstrom']} Angstrom, "
-                f"not the requested {list(wavelength_range)}"
             )
         elif wavelength_grid is not None and (
             cached.sizes["wavelength_bin"] != wavelength_grid.size

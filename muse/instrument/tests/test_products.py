@@ -548,13 +548,6 @@ def test_resuming_ci_checks_the_physical_wavelength_limits(inputs, tmp_path, mon
         _ci(inputs, tmp_path, line_list_wavelength_range=[149.9998, 192] * u.AA, **options)
 
 
-def test_products_of_an_earlier_muse_stop_the_call(inputs, tmp_path):
-    (tmp_path / f"respfunc_171_FeIX171.073_waveband_{ABUNDANCE}_testea_pressure_3e+15_TEST_2026-01-01.zarr.zip").touch()
-
-    with pytest.raises(ValueError, match="holds products of an earlier muse"):
-        _sg(inputs, tmp_path, skip_existing=True)
-
-
 SCALE_OF_ABUNDANCE = {ABUNDANCE: 1.0, OTHER_ABUNDANCE: 5.0}
 
 

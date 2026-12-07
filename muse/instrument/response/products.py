@@ -642,12 +642,6 @@ class _Run:
             ]
             for abundance in self.abundances
         }
-        if earlier := sorted(self.output_directory.glob("respfunc_*.zarr.zip")):
-            msg = (
-                f"{self.output_directory} holds products of an earlier muse, such as {earlier[0].name}, which this "
-                "one names otherwise and would make again beside them: use another output directory"
-            )
-            raise ValueError(msg)
         every_name = [name for group in tasks.values() for *_, names in group for name in names.values()]
         if duplicates := sorted(name for name, count in Counter(every_name).items() if count > 1):
             msg = (
