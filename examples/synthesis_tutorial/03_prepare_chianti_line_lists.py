@@ -55,3 +55,22 @@ for band, config in bands.items():
 
     print(line_list)
     print(f"Line list ready: {output.resolve()}")
+
+##############################################################################
+# :ref:`Tutorial 09 <sphx_glr_generated_gallery_synthesis_tutorial_09_synthesize_with_density.py>`
+# also reads the 171 Å line list on a grid of densities: pass ``density`` instead of ``pressure``.
+
+spectral_order = DEFAULTS_MUSE.channel_spectral_order_SG.sel(channel=171).item()
+line_list = create_chianti_line_list(
+    temperature=temperature,
+    density=10 ** np.arange(7.5, 12.5, 0.5) * u.cm**-3,
+    abundance=abundance,
+    wavelength_range=[171 - 35 / spectral_order, 171 + 35 / spectral_order] * u.AA,
+    ion_list=bands[171]["ions"],
+)
+output = save_example_dataset(
+    line_list, f"muse_chianti_line_list_171_{bands[171]['label']}_{abundance}_density.zarr.zip"
+)
+
+print(line_list)
+print(f"Line list ready: {output.resolve()}")
