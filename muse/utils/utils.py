@@ -297,7 +297,8 @@ def _attr_safe(value: object) -> str | int | float | list | None:
     ``"<value> <unit>"``, a ``bool`` an ``int``, an array of up to 8 elements a list and
     a mapping one text of ``key=value`` pairs, written as in the history entry.
     """
-    if isinstance(value, Mapping):
+    # A Dataset is a mapping too, of variables in no fixed order: skipped, as a DataArray is.
+    if isinstance(value, Mapping) and not isinstance(value, xr.Dataset):
         texts = (
             " ".join(map(_entry_value, item)) if isinstance(item, tuple) else _entry_value(item)
             for item in value.values()
