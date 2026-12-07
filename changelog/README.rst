@@ -6,11 +6,11 @@ Changelog
 
     This README was adapted from the pytest changelog readme under the terms of the MIT licence.
 
-This directory contains "news fragments" which are short files that contain a small **ReST**-formatted text that will be added to the next ``CHANGELOG``.
+This directory contains "news fragments", short **ReST** files that ``towncrier`` adds to the next ``CHANGELOG``.
 
-The ``CHANGELOG`` will be read by users, so this description should be aimed at MUSE users instead of describing internal changes which are only relevant to the developers.
-
-Make sure to use full sentences with correct case and punctuation, for example::
+A fragment is for a change a user of the last release must know of: one that breaks their code or the files they read, a new capability, or different numbers from a standard run.
+Most pull requests get none: a fixed figure or message, a documentation change, a faster function, a fix on a path no default takes, or a change to something new since the last release gets the ``No Changelog Entry Needed`` label instead.
+Write one or two full sentences for users, with correct case and punctuation, for example::
 
     Add support for Helioprojective coordinates in `sunpy.coordinates.frames`.
 
@@ -19,16 +19,14 @@ Please try to use Sphinx intersphinx using backticks.
 Each file should be named like ``<PULL REQUEST>.<TYPE>[.<COUNTER>].rst``, where ``<PULL REQUEST>`` is a pull request number, ``COUNTER`` is an optional number if a PR needs multiple entries with the same type and ``<TYPE>`` is one of:
 
 * ``breaking``: A change which requires users to change code and is not backwards compatible. (Not to be used for removal of deprecated features.)
-* ``feature``: New user facing features and any new behavior.
-* ``bugfix``: Fixes a reported bug.
-* ``doc``: Documentation addition or improvement, like rewording an entire session or adding missing docs.
+* ``feature``: A new capability.
+* ``bugfix``: A fix that changes the results of a standard run.
+* ``doc``: A new example.
 * ``deprecation``: Feature deprecation
 * ``removal``: Feature removal.
-* ``trivial``: A change which has no user facing effect or is tiny change.
 
 So for example: ``123.feature.rst``, ``456.bugfix.rst``.
 
 If you are unsure what pull request type to use, don't hesitate to ask in your PR.
 
-Note that the ``towncrier`` tool will automatically reflow your text, so it will work best if you stick to a single paragraph, but multiple sentences and links are OK and encouraged.
-You can install ``towncrier`` and then run ``towncrier --draft`` if you want to get a preview of how your change will look in the final release notes.
+``towncrier`` reflows the text, so keep it to one paragraph; ``towncrier build --draft`` previews the release notes.
