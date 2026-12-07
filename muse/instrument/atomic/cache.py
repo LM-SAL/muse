@@ -4,10 +4,8 @@ Line lists and continua cached as zipped zarr stores, created once and then read
 
 import os
 import re
-import platform
 import contextlib
 from pathlib import Path
-from datetime import UTC, datetime
 from collections.abc import Callable
 
 import numexpr
@@ -58,10 +56,6 @@ def load_or_create_line_list(
     serves the requested ones. One on other temperatures, missing a requested plasma point
     or with another minimum abundance is refused and left in place.
 
-    While a file is created, ``<file>.lock`` beside it names the creating process, and
-    another call for that file raises instead of waiting. A killed process leaves the
-    lock behind: delete it by hand.
-
     Parameters
     ----------
     cache_directory : `str` or `pathlib.Path`
@@ -100,9 +94,6 @@ def load_or_create_line_list(
     ------
     FileNotFoundError
         If the file is missing and ``create_if_missing`` is `False`.
-    FileExistsError
-        If ``<file>.lock`` exists: another process is creating the file, or one that was
-        killed left its lock behind.
     ValueError
         If ``backend`` is unknown, ``abundance`` holds characters that cannot go into a file
         name, both or neither of ``pressure`` and ``density`` are given, the file does not
@@ -162,8 +153,8 @@ def load_or_create_continuum(
     Read a continuum from a cache directory, creating it first if it is not there.
 
     The file is ``continuum_<backend>_<lower>-<upper>A_n<wavelengths>_<abundance>[_density].zarr.zip``.
-    It is served, refused and locked as for `load_or_create_line_list`, and refused on
-    other wavelengths too.
+    It is served and refused as for `load_or_create_line_list`, and refused on other
+    wavelengths too.
 
     Parameters
     ----------
@@ -189,7 +180,7 @@ def load_or_create_continuum(
 
     Raises
     ------
-    FileNotFoundError, FileExistsError, ValueError
+    FileNotFoundError, ValueError
         As for `load_or_create_line_list`, without the CHIANTI version.
     """
     request = _PlasmaRequest(temperature, pressure, density)
@@ -315,23 +306,20 @@ def _load_or_create(
         if not create_if_missing:
             msg = f"the {what} cache {path} does not exist, and create_if_missing is False"
             raise FileNotFoundError(msg)
-        with _creation_lock(path, what):
-            # Another process may have finished the file between the check above and the lock.
-            if not path.exists():
-                # Recorded here, so the check below does not rest on what a backend stores.
-                created = create().assign_attrs(minimum_abundance=minimum_abundance)
-                # One chunk per plasma point and temperature: a call reads only its points, within the compressor limit.
-                encoding = {
-                    name: {
-                        "chunks": tuple(
-                            1 if dim in (request.plasma_dim, "logT") else size
-                            for dim, size in zip(variable.dims, variable.shape, strict=True)
-                        )
-                    }
-                    for name, variable in created.data_vars.items()
-                    if request.plasma_dim in variable.dims
-                }
-                _write_atomically(path, lambda staging: _to_zarr(created, staging, encoding=encoding), overwrite=True)
+        # Recorded here, so the check below does not rest on what a backend stores.
+        created = create().assign_attrs(minimum_abundance=minimum_abundance)
+        # One chunk per plasma point and temperature: a call reads only its points, within the compressor limit.
+        encoding = {
+            name: {
+                "chunks": tuple(
+                    1 if dim in (request.plasma_dim, "logT") else size
+                    for dim, size in zip(variable.dims, variable.shape, strict=True)
+                )
+            }
+            for name, variable in created.data_vars.items()
+            if request.plasma_dim in variable.dims
+        }
+        _write_atomically(path, lambda staging: _to_zarr(created, staging, encoding=encoding), overwrite=True)
     logger.info(f"Reading the {what} from {path}")
     # Read back also when just created, so the first call returns what later ones will; lazily, for the part asked.
     store = ZipStore(path, mode="r")
@@ -355,35 +343,6 @@ def _load_or_create(
         return request.select(cached).load()
     finally:
         store.close()
-
-
-@contextlib.contextmanager
-def _creation_lock(path: Path, what: str):
-    """
-    Hold ``<path>.lock`` for the block: of several processes that miss a cache, one
-    creates it and the others stop instead of each computing it.
-    """
-    path.parent.mkdir(parents=True, exist_ok=True)
-    lock = path.with_name(f"{path.name}.lock")
-    # Who holds it, for the person who finds it left behind: a killed process cannot remove it.
-    job = os.environ.get("SLURM_JOB_ID")
-    owner = (
-        f"process {os.getpid()} on {platform.node()}{f', job {job}' if job else ''}, "
-        f"since {datetime.now(UTC):%Y-%m-%d %H:%M} UTC"
-    )
-    try:
-        with lock.open("x") as file:
-            file.write(owner)
-    except FileExistsError:
-        msg = (
-            f"the {what} cache {path} is being created by {lock.read_text() or 'another process'}; run again when "
-            f"it is done, or delete {lock} if that process has stopped"
-        )
-        raise FileExistsError(msg) from None
-    try:
-        yield
-    finally:
-        lock.unlink(missing_ok=True)
 
 
 @contextlib.contextmanager

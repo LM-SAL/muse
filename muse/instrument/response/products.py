@@ -189,9 +189,6 @@ def generate_sg_responses(
         hold the requested temperatures and plasma points.
     FileNotFoundError
         If a line list is missing and ``create_if_missing`` is `False`.
-    FileExistsError
-        If another process is creating the line list; see
-        `muse.instrument.load_or_create_line_list`.
     """
     instrument_defaults = DEFAULTS_MUSE if instrument_defaults is None else instrument_defaults
     if transition_selection is not None and not isinstance(transition_selection, Collection):
@@ -324,7 +321,7 @@ def generate_sg_continuum_responses(
 
     Raises
     ------
-    ValueError, FileNotFoundError, FileExistsError
+    ValueError, FileNotFoundError
         As for `generate_sg_responses`, for the continuum in place of the line list.
     """
     instrument_defaults = DEFAULTS_MUSE if instrument_defaults is None else instrument_defaults
@@ -473,7 +470,7 @@ def generate_ci_responses(
     ------
     TypeError
         If ``maximum_lines`` is not an integer.
-    ValueError, FileNotFoundError, FileExistsError
+    ValueError, FileNotFoundError
         As for `generate_sg_responses`, for the line list and the continuum alike.
     """
     instrument_defaults = DEFAULTS_MUSE if instrument_defaults is None else instrument_defaults

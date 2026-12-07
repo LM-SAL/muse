@@ -4,7 +4,6 @@ CHIANTI.
 """
 
 import os
-import shutil
 import contextlib
 
 import numexpr
@@ -207,70 +206,6 @@ def test_unknown_backends_and_unsafe_names_are_refused(tmp_path):
     # an abundance is part of the file name: this one would write outside the directory
     with pytest.raises(ValueError, match="abundance is part of a file name"):
         load_or_create_line_list(tmp_path, pressure=pressure, **{**LINE_LIST, "abundance": "../a"})
-    assert not list(tmp_path.iterdir())
-
-
-def test_a_cache_another_process_is_creating_is_not_created_twice(tmp_path, line_list_calls):
-    kwargs = {**LINE_LIST, "pressure": _pressure([3e15])}
-    lock = tmp_path / "line_list_fiasco_150-192A_a.zarr.zip.lock"
-    lock.write_text("process 7 on node12, job 99, since 2026-01-01 00:00 UTC")
-
-    # the error says who holds the lock, for the person who has to judge whether it is stale
-    with pytest.raises(
-        FileExistsError, match=r"is being created by process 7 on node12, job 99.*delete .*a\.zarr\.zip\.lock"
-    ):
-        load_or_create_line_list(tmp_path, **kwargs)
-
-    assert not line_list_calls
-    assert lock.exists()  # not this call's to remove
-
-
-def test_the_lock_says_which_process_holds_it(tmp_path, monkeypatch):
-    seen = []
-
-    def backend(temperature, **kwargs):
-        seen.append((tmp_path / "line_list_fiasco_150-192A_a.zarr.zip.lock").read_text())
-        return fake_line_list_backend(temperature, **kwargs)
-
-    monkeypatch.setitem(cache._LINE_LIST_BACKENDS, "fiasco", backend)
-    monkeypatch.setenv("SLURM_JOB_ID", "4242")
-
-    load_or_create_line_list(tmp_path, **LINE_LIST, pressure=_pressure([3e15]))
-
-    assert seen[0].startswith(f"process {os.getpid()} on ")
-    assert ", job 4242, since " in seen[0]
-
-
-def test_a_cache_finished_while_waiting_for_the_lock_is_read(tmp_path, line_list_calls, monkeypatch):
-    """
-    Between the check for the file and the lock another process may have finished it: it
-    is then read, not created a second time.
-    """
-    kwargs = {**LINE_LIST, "pressure": _pressure([3e15])}
-    finished = load_or_create_line_list(tmp_path / "other", **kwargs)
-
-    @contextlib.contextmanager
-    def lock_taken_late(path, _what):
-        shutil.copy(tmp_path / "other" / path.name, path)
-        yield
-
-    monkeypatch.setattr(cache, "_creation_lock", lock_taken_late)
-    (tmp_path / "cache").mkdir()
-
-    xr.testing.assert_identical(load_or_create_line_list(tmp_path / "cache", **kwargs), finished)
-    assert len(line_list_calls) == 1
-
-
-def test_a_failed_creation_releases_its_lock(tmp_path, monkeypatch):
-    def no_database(_temperature, **_kwargs):
-        msg = "no database"
-        raise RuntimeError(msg)
-
-    monkeypatch.setitem(cache._LINE_LIST_BACKENDS, "fiasco", no_database)
-
-    with pytest.raises(RuntimeError, match="no database"):
-        load_or_create_line_list(tmp_path, **LINE_LIST, pressure=_pressure([3e15]))
-
     assert not list(tmp_path.iterdir())
 
 
