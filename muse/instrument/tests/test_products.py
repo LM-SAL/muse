@@ -139,8 +139,7 @@ def _options(inputs, output_directory, **overrides):
 
 
 def _sg(inputs, output_directory, **overrides):
-    options = {"main_lines_by_channel": {CHANNEL: [MAIN_LINE]}, "maximum_contaminants": 3, **overrides}
-    return generate_sg_responses(**_options(inputs, output_directory, **options))
+    return generate_sg_responses(**_options(inputs, output_directory, **{"maximum_contaminants": 3, **overrides}))
 
 
 def _ci(inputs, output_directory, **overrides):
@@ -180,6 +179,13 @@ def _prefixes(products):
 
 def _main_response(products):
     return read_response(_only(products, "FeIX171.073_detector")).detector_response
+
+
+def _with_main_lines(*lines):
+    """
+    ``DEFAULTS_MUSE`` with other main lines in the test channel.
+    """
+    return evolve(DEFAULTS_MUSE, main_lines_by_channel_SG={**DEFAULTS_MUSE.main_lines_by_channel_SG, CHANNEL: lines})
 
 
 def _not_called(*_args, **_kwargs):
@@ -390,25 +396,6 @@ def test_each_imager_file_is_converted_with_its_own_detector(inputs, ci_products
     xr.testing.assert_allclose(doubled.detector_response.drop_vars("gain"), (reference / 2).drop_vars("gain"))
 
 
-def test_settings_keyed_by_a_wavelength_count_as_those_keyed_by_a_number(inputs, sg_products, tmp_path):
-    """
-    A key given as a wavelength, such as ``17.1 * u.nm``, selects the channel as the
-    number 171 does, for the main lines and for the instrumental widths.
-    """
-    # one line alone may be given as its name
-    by_wavelength = _sg(
-        inputs, tmp_path / "wavelength", main_lines_by_channel={17.1 * u.nm: "Fe X 174.500"}, maximum_contaminants=0
-    )
-
-    # the names of channel 171
-    assert _prefixes(by_wavelength) == [
-        f"response_sg_171_FeX174.500_waveband_{TAIL}",
-        f"response_sg_171_FeX174.500_detector_{TAIL}",
-    ]
-    wider = _sg(inputs, tmp_path / "wider", instrumental_fwhm_by_channel={171 * u.AA: 0.1 * u.AA})
-    assert float(_main_response(wider).max()) < float(_main_response(sg_products).max())
-
-
 @pytest.mark.usefixtures("_fake_continuum_backend")
 def test_a_density_grid_goes_into_one_product_whole(inputs, tmp_path):
     options = {"pressure": None, "density": [1e9, 1e10] * u.cm**-3}
@@ -528,9 +515,6 @@ def test_a_resumed_call_keeps_only_products_made_with_its_settings(inputs, tmp_p
     other = "made with other settings than this call's"
     for overrides in (
         {"temperature": TEMPERATURE[:2]},
-        {"instrumental_fwhm_by_channel": {CHANNEL: 0.1 * u.AA}},
-        # another main line renames the main products, not the contaminants
-        {"main_lines_by_channel": {CHANNEL: ["Fe X 174.500"]}},
         # the same area under the same name, with another gain or other values
         {"effective_area_files": [_area_file(tmp_path / "gain20", attrs={**DETECTOR, "gain": "20.0 electron / DN"})]},
         {"effective_area_files": [_area_file(tmp_path / "narrower", wavelength=(151.0, 192.0))]},
@@ -665,14 +649,12 @@ def test_a_repeated_abundance_is_taken_once(inputs, sg_products, tmp_path):
         # a name where a transition is meant
         (_sg, {"transition_boosts": {MAIN_LINE: 2.0}}, "a transition is"),
         (_sg, {"transition_selection": [("fe_9", 1)]}, "a transition is"),
-        # per-channel settings: an unknown channel, names that differ by spaces alone, a width without a unit
-        (_sg, {"main_lines_by_channel": {94: [MAIN_LINE]}}, "the SG channels are 108, 171, 284"),
-        (_sg, {"main_lines_by_channel": {171: [MAIN_LINE, "FeIX 171.073"]}}, "would get one file name"),
-        (_sg, {"instrumental_fwhm_by_channel": {171: 0.02}}, "must be one wavelength, such as 0.04"),
+        # main lines that differ by spaces alone
+        (_sg, {"instrument_defaults": _with_main_lines(MAIN_LINE, "FeIX 171.073")}, "would get one file name"),
         # what goes into a file name: not empty, no slash, which makes a directory, and no underscore in the label
         (_sg, {"effective_area_label": "Al_Zr"}, "effective_area_label is part of a file name"),
         (_sg, {"abundances": [".."]}, "abundance is part of a file name"),
-        (_sg, {"main_lines_by_channel": {171: ["Fe IX/../171.073"]}}, "would make a directory"),
+        (_sg, {"instrument_defaults": _with_main_lines("Fe IX/../171.073")}, "would make a directory"),
         # a line-list range that does not cover the products, and one that is no pair of wavelengths
         (_sg, {"line_list_wavelength_range": [160, 170] * u.AA}, "does not cover what the products need"),
         (_sg, {"line_list_wavelength_range": [100, 200, 300] * u.AA}, "exactly two values"),
@@ -816,9 +798,7 @@ def test_the_sg_products_follow_the_instrument_defaults_they_are_given(inputs, s
         pixel_height_SG=0.3 * u.arcsec,
     )
 
-    lines = _sg(
-        inputs, tmp_path / "lines", main_lines_by_channel=None, maximum_contaminants=1, instrument_defaults=defaults
-    )
+    lines = _sg(inputs, tmp_path / "lines", maximum_contaminants=1, instrument_defaults=defaults)
     with pytest.MonkeyPatch.context() as continuum:
         continuum.setitem(cache._CONTINUUM_BACKENDS, "fiasco", fake_continuum)
         continua = _sg_continuum(inputs, tmp_path / "continuum", instrument_defaults=defaults)

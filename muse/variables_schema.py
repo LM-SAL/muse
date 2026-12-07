@@ -95,7 +95,7 @@ def _frozen_lines(value):
     if not isinstance(value, Mapping):
         msg = "main_lines_by_channel_SG must be a mapping from channel to line names"
         raise TypeError(msg)
-    # Keyed by the channel in Angstrom, as the generators' main_lines_by_channel is.
+    # Keyed by the channel in Angstrom, whatever unit it came in.
     return FrozenDict(
         {
             round(u.Quantity(channel, u.AA).value): lines if isinstance(lines, str) else tuple(lines)

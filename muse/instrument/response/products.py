@@ -77,8 +77,6 @@ def generate_sg_responses(
     pressure: u.Quantity | None = None,
     density: u.Quantity | None = None,
     doppler_velocity: u.Quantity | None = None,
-    main_lines_by_channel: Mapping[int | u.Quantity, Sequence[str]] | None = None,
-    instrumental_fwhm_by_channel: Mapping[int | u.Quantity, u.Quantity] | None = None,
     maximum_contaminants: int = 10000,
     minimum_abundance: float = _MINIMUM_ABUNDANCE,
     line_list_backend: str = "fiasco",
@@ -136,12 +134,6 @@ def generate_sg_responses(
         of the two, by default 3e14, 3e15 and 3e16 K / cm3.
     doppler_velocity : `astropy.units.Quantity`, optional
         By default -1000 to 1000 km / s in steps of 10 km / s.
-    main_lines_by_channel : `dict`, optional
-        The ``full_name`` of a channel's main lines, keyed by the channel in Angstrom (an
-        `int`) or as a wavelength; other channels keep those of ``instrument_defaults``.
-    instrumental_fwhm_by_channel : `dict`, optional
-        The instrumental FWHM of a channel, keyed alike; other channels keep that of
-        ``instrument_defaults``.
     maximum_contaminants : `int`, optional
         How many of the brightest other lines of a waveband are summed into the contaminant
         products, by default 10000; below 1 there are none.
@@ -218,10 +210,9 @@ def generate_sg_responses(
         if not isinstance(maximum_contaminants, Integral):
             msg = f"maximum_contaminants must be an integer, got {maximum_contaminants!r}"
             raise TypeError(msg)
-        main_lines_by_sg_channel = _main_lines_by_sg_channel(main_lines_by_channel, instrument_defaults)
-        instrumental_fwhm_by_sg_channel = _instrumental_fwhm_by_sg_channel(
-            instrumental_fwhm_by_channel, instrument_defaults
-        )
+        main_lines_by_sg_channel = _main_lines_by_sg_channel(instrument_defaults)
+        fwhm = _required(instrument_defaults, "instrumental_fwhm_SG")
+        instrumental_fwhm_by_sg_channel = dict(zip(fwhm.channel.values.tolist(), fwhm.data, strict=True))
         wavebands = u.Quantity([_sg_waveband(_channel(area), instrument_defaults) for area in run.effective_areas])
         load_line_list = _line_list_loader(
             run,
@@ -1045,58 +1036,22 @@ def _require_ci_files(effective_areas: list[xr.Dataset], instrument_defaults: In
             raise ValueError(msg)
 
 
-def _by_sg_channel(overrides: Mapping | None, name: str, defaults: Mapping[int, object]) -> dict[int, object]:
-    """
-    ``defaults`` with the caller's ``overrides``, keyed by channel in Angstrom or as a
-    wavelength.
-    """
-    values = dict(defaults)
-    for key, value in (overrides or {}).items():
-        channel = round(float(u.Quantity(key, u.AA).value))
-        if channel not in values:
-            msg = f"{name} has the key {key!r}; the SG channels are {', '.join(map(str, values))}"
-            raise ValueError(msg)
-        values[channel] = value
-    return values
-
-
-def _main_lines_by_sg_channel(
-    overrides: Mapping | None, instrument_defaults: InstrumentDefaults
-) -> dict[int, list[str]]:
+def _main_lines_by_sg_channel(instrument_defaults: InstrumentDefaults) -> dict[int, list[str]]:
     main_lines = {}
-    for channel, lines in _by_sg_channel(
-        overrides, "main_lines_by_channel", _required(instrument_defaults, "main_lines_by_channel_SG")
-    ).items():
+    for channel, lines in _required(instrument_defaults, "main_lines_by_channel_SG").items():
         # One name alone is one line, not its characters.
         main_lines[channel] = [lines] if isinstance(lines, str) else list(lines)
         tags = [_line_tag(line) for line in main_lines[channel]]
         if directory := next((line for line, tag in zip(main_lines[channel], tags, strict=True) if "/" in tag), None):
-            msg = f"main_lines_by_channel: the main line {directory!r} of channel {channel} would make a directory"
+            msg = f"main_lines_by_channel_SG: the main line {directory!r} of channel {channel} would make a directory"
             raise ValueError(msg)
         if len(set(tags)) != len(tags):
             msg = (
-                f"main_lines_by_channel: two of the main lines {main_lines[channel]} of channel {channel} differ "
+                f"main_lines_by_channel_SG: two of the main lines {main_lines[channel]} of channel {channel} differ "
                 "by spaces alone and would get one file name"
             )
             raise ValueError(msg)
     return main_lines
-
-
-def _instrumental_fwhm_by_sg_channel(
-    overrides: Mapping | None, instrument_defaults: InstrumentDefaults
-) -> dict[int, u.Quantity]:
-    widths = {}
-    fwhm = _required(instrument_defaults, "instrumental_fwhm_SG")
-    defaults = dict(zip(fwhm.channel.values.tolist(), fwhm.data, strict=True))
-    for channel, width in _by_sg_channel(overrides, "instrumental_fwhm_by_channel", defaults).items():
-        widths[channel] = u.Quantity(width)
-        if not widths[channel].isscalar or not widths[channel].unit.is_equivalent(u.AA):
-            msg = (
-                f"instrumental_fwhm_by_channel: the FWHM of channel {channel} must be one wavelength, such as "
-                f"0.04 * u.AA, got {width!r}"
-            )
-            raise ValueError(msg)
-    return widths
 
 
 def _sg_waveband(channel: int, instrument_defaults: InstrumentDefaults) -> u.Quantity:
