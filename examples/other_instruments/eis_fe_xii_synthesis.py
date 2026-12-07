@@ -19,7 +19,7 @@ from muse.instrument import create_spectral_response
 from muse.synthesis import calculate_moments, vdem_synthesis, wavelength_to_doppler
 
 ##############################################################################
-# First we will load the example VDEM, or your own.
+# The example VDEM, or your own.
 
 vdem = open_example_dataset("muse_example_vdem.zarr.zip", chunked=True)
 
@@ -61,7 +61,7 @@ binned_response = (response.spectral_response * dispersion.to_value(u.AA)).assig
 response = response.assign(spectral_response=binned_response)
 
 ##############################################################################
-# Now we will synthesize the spectrum.
+# The synthesis.
 
 spectrum = vdem_synthesis(vdem, response).compute()
 print(spectrum)

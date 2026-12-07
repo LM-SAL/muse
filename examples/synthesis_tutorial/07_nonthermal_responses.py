@@ -17,9 +17,8 @@ from muse.instrument import create_spectral_response, map_response_to_sg_detecto
 from muse.variables import DEFAULTS_MUSE
 
 ##############################################################################
-# We fetch the 171 Å line list at a fixed pressure, made as in
-# :ref:`tutorial 03 <sphx_glr_generated_gallery_synthesis_tutorial_03_prepare_chianti_line_lists.py>`,
-# and set the wavelength grid, instrumental width and effective area of the response.
+# The 171 Å line list at a fixed pressure, made as in
+# :ref:`tutorial 03 <sphx_glr_generated_gallery_synthesis_tutorial_03_prepare_chianti_line_lists.py>`.
 
 line_list = open_example_dataset("muse_chianti_line_list_171_FeIX171.073_sun_coronal_2021_chianti.zarr.zip")
 band = 171
@@ -38,8 +37,7 @@ doppler_velocity = [0] * u.km / u.s
 # It is the 1/e (most probable) velocity ξ, which broadens a line at wavelength λ
 # by a Gaussian standard deviation of λξ / (c√2), added in quadrature to the
 # thermal and instrumental widths.
-# It mimics unresolved motions such as Alfvén-wave
-# turbulence in the Alfvén Wave Solar Model (AWSoM; e.g. :cite:t:`shi_2022`).
+# One source of it is the wave turbulence of the Alfvén Wave Solar Model (AWSoM; e.g. :cite:t:`shi_2022`).
 
 waveband_response = create_spectral_response(
     line_list,

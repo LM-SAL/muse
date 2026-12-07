@@ -53,7 +53,7 @@ x_coord = muram_calc("maindims_x_coord").values * u.cm
 y_coord = muram_calc("maindims_y_coord").values * u.cm
 
 ##############################################################################
-# Now we can create a VDEM using :func:`muse.synthesis.create_simple_vdem`.
+# The VDEM.
 
 grids = {
     "temperature": temperature,
@@ -88,7 +88,7 @@ density = density.to_dataset(name="density").assign_attrs(weighted.attrs)
 print(density)
 
 ##############################################################################
-# Next, we can calculate the VDEM moments using :func:`muse.synthesis.calculate_moments`.
+# The moments of the VDEM over velocity.
 
 velocity_distribution = vdem[["vdem"]].sum(dim="logT", skipna=False)
 vdem_moments = calculate_moments(
@@ -107,7 +107,7 @@ axes[1].set_title("VDEM 1st moment")
 axes[2].set_title("VDEM 2nd moment")
 
 ##############################################################################
-# Finally, we will save the VDEM and the density for the later tutorials.
+# Save both for the later tutorials.
 
 save_example_dataset(vdem, "muse_example_vdem.zarr.zip")
 save_example_dataset(density, "muse_example_vdem_density.zarr.zip")

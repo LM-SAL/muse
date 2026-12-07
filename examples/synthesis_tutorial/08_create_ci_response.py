@@ -24,17 +24,17 @@ from muse.synthesis import vdem_synthesis
 from muse.variables import DEFAULTS_MUSE
 
 ##############################################################################
-# First we will load a VDEM example dataset.
+# The example VDEM.
 
 vdem = open_example_dataset("muse_example_vdem.zarr.zip", chunked=True)
 
 ##############################################################################
-# Then we load the line list of the 195 Å channel, the one made for EIS.
+# The line list of the 195 Å channel, the one made for EIS.
 
 line_list = open_example_dataset("eis_chianti_line_list_195_FeXII_sun_coronal_2021_chianti.zarr.zip")
 
 ##############################################################################
-# Now we can compute the CI response.
+# The spectral response of the channel.
 
 channel = 195 * u.AA
 waveband_response = create_spectral_response(
@@ -46,7 +46,7 @@ waveband_response = create_spectral_response(
 )
 
 ##############################################################################
-# Next, we need to convert to DN and map the response to the CI detector.
+# Convert it to DN and map it onto the CI detector.
 
 waveband_response = transform_response_units(
     waveband_response,
@@ -62,7 +62,7 @@ response.detector_response.isel(pressure=0).sel(doppler_velocity=0).sum(dim="lin
 ax.set_title("MUSE CI 195 Å main-line temperature response")
 
 ##############################################################################
-# Finally, we can synthesize a CI image with the response and the VDEM.
+# The synthesized CI image.
 
 response, aligned_vdem = align_response_and_vdem(response, vdem)
 spectrum = vdem_synthesis(aligned_vdem, response)
