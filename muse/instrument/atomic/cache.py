@@ -118,8 +118,6 @@ def load_or_create_line_list(
         line_list = _load_or_create(
             path, create, request, minimum_abundance, create_if_missing=create_if_missing, what="line list"
         )
-    # A record some cache files carry of their own range: not a property of the products made from them.
-    line_list.attrs.pop("wavelength_range_angstrom", None)
     found = str(line_list.attrs.get("chianti_version"))
     if chianti_version is not None and found != chianti_version:
         msg = (
