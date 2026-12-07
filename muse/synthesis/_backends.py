@@ -20,20 +20,10 @@ _CHUNK_BYTES = 4 * 2**30
 
 def _resolve_backend(device: "str | torch.device | None" = None, backend: str = "numpy") -> str:
     """
-    Validate ``backend`` and return ``"numpy"`` or ``"torch"``.
+    Return ``backend``, ``"numpy"`` or ``"torch"``, or raise `ValueError` for an unknown
+    one, Torch or psutil not installed, or NumPy asked for a ``device``.
 
-    Parameters
-    ----------
-    device : `str`, `torch.device` or `None`, optional
-        Torch device of the product (needs ``backend="torch"``), or `None` for the CPU.
-    backend : `str`, optional
-        ``"numpy"`` (default) or ``"torch"``.
-
-    Raises
-    ------
-    ValueError
-        For an unknown ``backend``, Torch or psutil not installed, or NumPy asked for a
-        device. A device Torch cannot serve is reported when the arrays are placed.
+    A device Torch cannot serve is reported when the arrays are placed.
     """
     if backend not in ("numpy", "torch"):
         msg = f"Unknown backend {backend!r}; choose 'numpy' or 'torch'"
@@ -58,18 +48,9 @@ def _resolve_backend(device: "str | torch.device | None" = None, backend: str = 
 
 def _resolve_device(device: "str | torch.device | None" = None) -> "torch.device":
     """
-    The `torch.device` for ``device``.
-
-    Parameters
-    ----------
-    device : `str`, `torch.device` or `None`, optional
-        A device name such as ``"cpu"``, ``"cuda:0"`` or ``"mps"``; `None` for the CPU;
-        or ``"auto"`` for the first of CUDA, MPS and the CPU that is available.
-
-    Returns
-    -------
-    `torch.device`
-        The resolved device.
+    The `torch.device` for ``device``: a name such as ``"cpu"``, ``"cuda:0"`` or
+    ``"mps"``, `None` for the CPU, or ``"auto"`` for the first of CUDA, MPS and the CPU
+    that is available.
     """
     import torch
 
@@ -86,12 +67,8 @@ def _resolve_device(device: "str | torch.device | None" = None) -> "torch.device
 
 def _empty_device_cache(device: "torch.device") -> None:
     """
-    Release the blocks the allocator of ``device`` caches, which count as allocated.
-
-    Parameters
-    ----------
-    device : `torch.device`
-        The device whose allocator cache to empty; the CPU has none.
+    Release the blocks the allocator of ``device`` caches, which count as allocated; the
+    CPU has none.
     """
     import torch
 
@@ -103,18 +80,9 @@ def _empty_device_cache(device: "torch.device") -> None:
 
 def _available_memory_bytes(device: "torch.device") -> int:
     """
-    Bytes that ``device`` may still allocate.
-
-    Parameters
-    ----------
-    device : `torch.device`
-        The device to measure.
-
-    Returns
-    -------
-    `int`
-        The free device memory on CUDA, the smaller of the host's available memory and
-        what MPS may still allocate, or the host's available memory on the CPU.
+    Bytes that ``device`` may still allocate: the free device memory on CUDA, the
+    smaller of the host's available memory and what MPS may still allocate, or the
+    host's available memory on the CPU.
     """
     import psutil
     import torch
@@ -275,28 +243,8 @@ def torch_einsum(
     """
     Contract ``vdem`` with ``detector_response`` on ``device`` in float32, in chunks.
 
-    The chunks are those of `torch_einsum_chunks`, each copied to the host.
-
-    Parameters
-    ----------
-    vdem, detector_response : `numpy.ndarray`
-        The operands; float64 is downcast to float32.
-    vdem_indices, response_indices, output_indices : `Sequence` of `int`
-        Sublist-format subscripts, as for `numpy.einsum`.
-    device : `str`, `torch.device` or `None`, optional
-        Device of the product, as for `_resolve_device`; by default the CPU.
-
-    Returns
-    -------
-    `numpy.ndarray`
-        The float32 product, on the host.
-
-    Raises
-    ------
-    MemoryError
-        If one row of the product does not fit next to the response on an accelerator.
-    RuntimeError
-        If MPS returned an all-zero product, which it does when memory runs out.
+    The arguments, the chunks and the errors are those of `torch_einsum_chunks` with
+    ``host=True``; the chunks are joined into the whole product, on the host.
     """
     shape, chunks = torch_einsum_chunks(
         vdem, detector_response, vdem_indices, response_indices, output_indices, device, host=True

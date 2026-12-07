@@ -87,12 +87,8 @@ def _density_index(vdem: xr.DataArray, density: xr.DataArray, response: xr.Datas
 
 def _validate_inputs(vdem: xr.Dataset, response: xr.Dataset, sum_over: Sequence[str]) -> tuple[u.UnitBase, u.UnitBase]:
     """
-    Check the slits, the legacy ``vdop`` axis, ``sum_over``, indexes and units.
-
-    Returns
-    -------
-    `tuple` of `astropy.units.Unit`
-        The units of ``vdem.vdem`` and ``response.detector_response``.
+    Check the slits, the legacy ``vdop`` axis, ``sum_over``, indexes and units; return
+    the units of ``vdem.vdem`` and ``response.detector_response``.
     """
     if "slit" in response.dims and "slit" not in vdem.dims and response.slit.size > 1:
         msg = "response has a slit dimension and number of slits are greater than one, but vdem does not"
