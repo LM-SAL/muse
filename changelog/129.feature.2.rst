@@ -1,0 +1,1 @@
+Added ``load_or_create_line_list`` and ``load_or_create_continuum``, which create a line list or continuum once in a cache directory and read it back later.
