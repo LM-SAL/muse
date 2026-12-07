@@ -258,7 +258,8 @@ def _entry_value(value: object) -> str:
     if isinstance(value, xr.DataArray) and _loaded(value) and isinstance(value.data, u.Quantity):
         value = value.data  # a Quantity in a DataArray, such as a field of InstrumentDefaults
     if isinstance(value, xr.Dataset):
-        return f"<Dataset of {', '.join(map(str, value.data_vars))}>" if value.data_vars else "<Dataset>"
+        # sorted: a zarr store lists its variables in no fixed order
+        return f"<Dataset of {', '.join(sorted(map(str, value.data_vars)))}>" if value.data_vars else "<Dataset>"
     if isinstance(value, u.Quantity):
         return str(value) if value.isscalar else _array_summary(value.value, f" {value.unit}")
     if isinstance(value, xr.DataArray):

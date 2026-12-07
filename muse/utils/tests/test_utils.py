@@ -52,7 +52,7 @@ def _record(ds, gain=2.0, shift=None, *, flag=True, weights=None, label="muse"):
 
 
 def test_add_history_records_the_call_with_its_time_and_version() -> None:
-    ds = xr.Dataset({"a": ("x", [1, 2, 3])})
+    ds = xr.Dataset({"b": ("x", [1, 2, 3]), "a": ("x", [1, 2, 3])})
 
     def demo(ds, n=2):
         add_history(ds, locals(), demo)
@@ -61,7 +61,7 @@ def test_add_history_records_the_call_with_its_time_and_version() -> None:
     demo(ds, n=5)
     (entry,) = ds.attrs["history"]
     assert STAMP.search(entry).groups() == (ds.attrs["date_created"], version)
-    assert _calls(ds) == ["demo(ds=<Dataset of a>, n=5)"]
+    assert _calls(ds) == ["demo(ds=<Dataset of a, b>, n=5)"]
     assert ds.attrs["muse_version"] == version
 
 
