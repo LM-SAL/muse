@@ -196,6 +196,8 @@ def test_every_ci_product_is_written_once(ci_products):
         f"response_ci_171_waveband_{TAIL}",
         f"response_ci_171_{TAIL}_DN",
     ]
+    # nothing else in the directory: no cube in DN, no staging file
+    assert sorted(path.name for path in ci_products[0].parent.iterdir()) == sorted(path.name for path in ci_products)
 
 
 def test_main_line_response(sg_products):
@@ -243,6 +245,7 @@ def test_products_record_what_made_them(sg_products, ci_products):
         "create_continuum_response",
         "transform_response_units",
         "generate_ci_responses",
+        "read_spectral_response",
     ]
 
 

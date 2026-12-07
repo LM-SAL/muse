@@ -542,7 +542,12 @@ def generate_ci_responses(
                 "summed_DN": (f"ci_{_channel(area)}", "_DN"),
             }
 
-        for abundance, tasks in run.plan(names_of).items():
+        def settings_of(_area: xr.Dataset) -> dict:
+            # What a product holds along line: one made when the imager response was a single
+            # summed entry is not kept as this call's.
+            return {"imager_response_entries": "the lines and each continuum component"}
+
+        for abundance, tasks in run.plan(names_of, settings_of).items():
             line_list = load_line_list(abundance) if tasks else None
             for area, plasma_point, names in tasks:
                 continuum = None

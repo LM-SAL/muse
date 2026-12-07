@@ -249,14 +249,18 @@ def read_response(
 def _calibration_coordinates(response: xr.Dataset, dim: str) -> xr.Dataset:
     """
     ``response`` with the ``gain`` and ``pair_energy`` its attributes state as
-    coordinates along ``dim``, which the unit conversions read.
+    coordinates along ``dim``, which the unit conversions read; as scalar coordinates
+    where ``response`` has no ``dim``.
     """
+    along = (dim,) if dim in response.dims else ()
     for name, unit in (("gain", u.electron / u.DN), ("pair_energy", u.eV / u.electron)):
         if name in response.coords:
             response = response.assign_coords({name: coord_as_unit(response, name, unit, f"{name} coordinate")})
         elif name in response.attrs:
-            values = np.broadcast_to(u.Quantity(response.attrs[name]).to_value(unit), response.sizes[dim])
-            response = response.assign_coords({name: (dim, values, {"units": str(unit)})})
+            values = np.broadcast_to(
+                u.Quantity(response.attrs[name]).to_value(unit), [response.sizes[d] for d in along]
+            )
+            response = response.assign_coords({name: (along, values, {"units": str(unit)})})
     return response
 
 
@@ -537,4 +541,6 @@ def read_spectral_response(response_file: str | Path) -> xr.Dataset:
     if "spectral_response" not in response:
         msg = f"{response_file} does not contain spectral_response"
         raise ValueError(msg)
-    return _calibration_coordinates(response, "line")
+    response = _calibration_coordinates(response, "line")
+    add_history(response, locals(), read_spectral_response, reading=True)
+    return response
