@@ -5,6 +5,8 @@ continuum stand in for CHIANTI, and a sloped effective area for the instrument.
 Only the test marked ``chianti`` reads the database.
 """
 
+from pathlib import Path
+
 import numpy as np
 import pytest
 import xarray as xr
@@ -320,9 +322,30 @@ def test_cube_holds_the_lines_and_the_continuum_on_log_bins(ci_products):
     assert (cube.spectral_response.max(dim=[d for d in cube.spectral_response.dims if d != "line"]) > 0).all()
 
 
+@pytest.mark.parametrize(
+    ("read", "product"),
+    [(read_spectral_response, f"ci_171_waveband_{TAIL}.zarr"), (read_response, f"ci_171_{TAIL}_DN")],
+)
+def test_a_product_that_states_its_gain_closes_its_file(ci_products, read, product):
+    psutil = pytest.importorskip("psutil")
+    path = _only(ci_products, product)
+
+    def handles():
+        return sum(Path(file.path) == path.resolve() for file in psutil.Process().open_files())
+
+    response = read(path)
+    assert "gain" in response.coords  # read from the attributes of the file, onto the dataset that holds it open
+    assert handles() == 1
+    response.close()
+    assert handles() == 0
+    with read(path):
+        pass
+    assert handles() == 0
+
+
 def test_imager_response_is_the_photon_cube_in_dn_integrated(ci_products):
     photons = read_spectral_response(_only(ci_products, f"ci_171_waveband_{TAIL}.zarr"))
-    summed = read_response(_only(ci_products, f"ci_171_{TAIL}_DN"))
+    response = read_response(_only(ci_products, f"ci_171_{TAIL}_DN"))
 
     # the cube reads back with the gain and pair energy of its area, so it needs no more to reach DN
     assert photons.gain.values.tolist() == [10.0] * photons.sizes["line"]
@@ -338,12 +361,12 @@ def test_imager_response_is_the_photon_cube_in_dn_integrated(ci_products):
     width = cube.wavelength_bounds.isel(bound=1) - cube.wavelength_bounds.isel(bound=0)
     expected = (cube.spectral_response * width).sum("wavelength_bin")
     # the lines and each continuum component stay apart
-    assert list(summed.line.values) == list(photons.line.values)
-    assert summed.detector_response.dims == ("line", "doppler_velocity", "logT", "pressure")
-    assert summed.attrs["number_of_lines"] == 3
-    assert summed.detector_response.attrs["units"] == "1e-27 cm5 DN / s"
-    assert (summed.channel == CHANNEL).all()
-    np.testing.assert_allclose(summed.detector_response.transpose(*expected.dims).values, expected.values, rtol=1e-12)
+    assert list(response.line.values) == list(photons.line.values)
+    assert response.detector_response.dims == ("line", "doppler_velocity", "logT", "pressure")
+    assert response.attrs["number_of_lines"] == 3
+    assert response.detector_response.attrs["units"] == "1e-27 cm5 DN / s"
+    assert (response.channel == CHANNEL).all()
+    np.testing.assert_allclose(response.detector_response.transpose(*expected.dims).values, expected.values, rtol=1e-12)
 
 
 @pytest.mark.usefixtures("_fake_continuum_backend")

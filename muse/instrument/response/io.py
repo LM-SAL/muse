@@ -251,16 +251,18 @@ def _calibration_coordinates(response: xr.Dataset, dim: str) -> xr.Dataset:
     ``response`` with the ``gain`` and ``pair_energy`` its attributes state as
     coordinates along ``dim``, which the unit conversions read; as scalar coordinates
     where ``response`` has no ``dim``.
+
+    They are assigned in place: a copy would not close the file ``response`` was read from.
     """
     along = (dim,) if dim in response.dims else ()
     for name, unit in (("gain", u.electron / u.DN), ("pair_energy", u.eV / u.electron)):
         if name in response.coords:
-            response = response.assign_coords({name: coord_as_unit(response, name, unit, f"{name} coordinate")})
+            response.coords[name] = coord_as_unit(response, name, unit, f"{name} coordinate")
         elif name in response.attrs:
             values = np.broadcast_to(
                 u.Quantity(response.attrs[name]).to_value(unit), [response.sizes[d] for d in along]
             )
-            response = response.assign_coords({name: (along, values, {"units": str(unit)})})
+            response.coords[name] = (along, values, {"units": str(unit)})
     return response
 
 

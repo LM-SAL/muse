@@ -78,7 +78,10 @@ The context imager
 For a context imager (CI) channel, `muse.instrument.generate_ci_responses` builds the spectral response of the brightest lines and, by default, of the continuum (`muse.instrument.create_continuum_response`).
 It uses the effective-area curve of the channel and wavelength bins of constant velocity width.
 It converts the response to DN before `muse.instrument.map_response_to_ci_detector` integrates it over wavelength, since each wavelength has its own photon energy.
-The imager has no spectral axis, so the synthesis gives the flux of one CI pixel at each VDEM pixel.
+The imager response keeps the lines and each continuum component (free-free, free-bound, two-photon) as separate entries along ``line``.
+The imager has no spectral axis, so the synthesis gives the flux of one CI pixel at each VDEM pixel, for each entry.
+For the image of the band, synthesize every entry and add them with `muse.synthesis.sum_lines_per_channel`; the response summed over ``line`` cannot be synthesized, as it has lost its ``line_wavelength``.
+With the continuum the synthesis holds four entries until that sum, four times the size of one.
 For a MUSE CI image, pass the CI pixel sizes to `muse.transforms.match_fov`.
 
 .. code-block:: python

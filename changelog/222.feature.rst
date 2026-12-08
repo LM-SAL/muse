@@ -1,1 +1,0 @@
-`muse.instrument.read_spectral_response` gives the ``gain`` and ``pair_energy`` that a file states as coordinates along ``line``, as `muse.instrument.read_response` does, so that `muse.instrument.transform_response_units` converts a waveband cube with the detector it was made for, an AIA channel's included, without more arguments.
