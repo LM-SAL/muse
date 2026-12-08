@@ -211,8 +211,10 @@ def test_ci_waveband_file_names_the_cube_the_generator_wrote(ci_products):
     cube = _only(ci_products, "waveband")
 
     assert ci_waveband_file(_only(ci_products, "_DN")) == cube
-    with pytest.raises(ValueError, match="not named as an imager response in DN"):
-        ci_waveband_file(cube)
+    # neither a cube nor a cube in DN, which an earlier layout wrote, is a response
+    for name in (cube, f"response_ci_171_waveband_{TAIL}_DN.zarr.zip"):
+        with pytest.raises(ValueError, match="not named as an imager response in DN"):
+            ci_waveband_file(name)
 
 
 def test_main_line_response(sg_products):

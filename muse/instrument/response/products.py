@@ -539,7 +539,8 @@ def ci_waveband_file(response_file: str | Path) -> Path:
         If ``response_file`` is not named as an imager response in DN.
     """
     response_file = Path(response_file)
-    match = re.fullmatch(r"(response_ci_\d+)_(.+)_DN\.zarr\.zip", response_file.name)
+    # A label holds no underscore, so the name of anything else, such as a cube, is not taken for a response.
+    match = re.fullmatch(r"(response_ci_\d+)_([^_]+_(?:density|pressure_[^_]+))_DN\.zarr\.zip", response_file.name)
     if match is None:
         msg = (
             f"{response_file} is not named as an imager response in DN, "
