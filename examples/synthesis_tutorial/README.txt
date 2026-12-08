@@ -22,7 +22,7 @@ dataset if available and otherwise downloads the published copy, so you can star
      - Makes
      - Used by
    * - 01 Create a VDEM
-     - PlasmaCalcs; downloads a 1.4 GB MURaM snapshot (3 GB unpacked)
+     - PlasmaCalcs; downloads a 1.4 GB MURaM snapshot (3 GB on disk)
      - the example VDEM and the emission-measure-weighted mean electron density of its bins
      - 02, 05, 08, 09
    * - 02 VDEM to MUSE's FOV
