@@ -162,7 +162,8 @@ def transform_response_units(
     Steps along the detector chain energy -> photon -> electron -> data number (DN), and
     from per steradian to per detector pixel, as ``new_units`` requires.
 
-    Convert before `muse.instrument.map_response_to_ci_detector`, and before or after
+    Convert before `muse.instrument.map_response_to_ci_detector`, or after it where it
+    keeps the bins apart, and before or after
     `muse.instrument.map_response_to_sg_detector`; both pass the units through.
 
     Parameters
@@ -209,10 +210,11 @@ def transform_response_units(
     old_unit = require_unit(response, variable, f"response.{variable}")
     new_unit = u.Unit(new_units)
     photon_steps, electron_steps, dn_steps = _chain_steps(old_unit, new_unit)
-    if on_detector and "detector_x_pixel" not in response[variable].dims and (photon_steps or electron_steps):
+    spectral = {"detector_x_pixel", "wavelength_bin"} & set(response[variable].dims)
+    if on_detector and not spectral and (photon_steps or electron_steps):
         msg = (
-            "response.detector_response has no detector_x_pixel dimension, so it is an imager's, integrated over "
-            "its band: convert it before muse.instrument.map_response_to_ci_detector"
+            "response.detector_response has no detector_x_pixel or wavelength_bin dimension, so it is an imager's, "
+            "integrated over its band: convert it before muse.instrument.map_response_to_ci_detector"
         )
         raise ValueError(msg)
     wavelength = coord_as_unit(response, grid, u.AA, f"response.{grid}")

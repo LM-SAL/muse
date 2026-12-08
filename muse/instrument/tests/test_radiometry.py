@@ -264,6 +264,13 @@ def test_transform_response_units_refuses_what_it_cannot_convert_on_the_detector
     )
     with pytest.raises(ValueError, match="convert it before"):
         transform_response_units(imager, "1e-27 cm5 DN / s", **calibration)
+    # with its bins kept apart it is not: each bin is converted at its own wavelength
+    bins = [170.0, 171.0, 172.0]
+    in_bins = on_detector.rename(detector_x_pixel="wavelength_bin").assign_coords(
+        detector_wavelength=("wavelength_bin", bins, {"units": "Angstrom"})
+    )
+    out = transform_response_units(in_bins, "1e-27 cm5 DN / s", **calibration)
+    np.testing.assert_allclose(out.detector_response.values[0], _electrons_per_photon(bins, 3.65) / 8, rtol=1e-12)
 
 
 def test_transform_response_units_gives_the_same_after_the_detector_mapping_as_before_it():
