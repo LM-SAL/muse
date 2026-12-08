@@ -6,7 +6,7 @@ import sys
 
 from loguru import logger
 
-__all__ = ["change_logging_level", "log_gpu_status", "logger"]
+__all__ = ["change_logging_level", "logger"]
 
 
 def change_logging_level(level: str) -> None:
@@ -25,21 +25,3 @@ def change_logging_level(level: str) -> None:
     """
     logger.remove()
     logger.add(sys.stderr, level=level)
-
-
-def log_gpu_status() -> None:
-    """
-    Log at debug level whether torch finds a CUDA GPU.
-
-    Importing ``muse`` neither calls it nor imports torch.
-    """
-    import importlib.util  # NOQA: PLC0415
-
-    found_gpu = False
-    if importlib.util.find_spec("torch") is not None:
-        import torch
-
-        found_gpu = torch.cuda.is_available()
-        if found_gpu:
-            logger.debug(f"GPU CUDA - torch: {torch.cuda.device(torch.cuda.current_device())}")
-    logger.debug(f"GPU FOUND STATUS: {found_gpu}")

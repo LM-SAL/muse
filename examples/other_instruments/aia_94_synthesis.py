@@ -36,7 +36,7 @@ from muse.synthesis import vdem_synthesis
 from muse.transforms import match_fov
 
 ##############################################################################
-# First we will load the example VDEM, or your own.
+# The example VDEM, or your own.
 
 vdem = open_example_dataset("muse_example_vdem.zarr.zip", chunked=True)
 

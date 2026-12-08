@@ -47,10 +47,6 @@ def test_vdem_synthesis(response, raster) -> None:
 
 
 def test_vdem_synthesis_rechunks_contracted_dims_to_single_chunk(response, raster) -> None:
-    # Operands chunked along the contracted dims (e.g. a response read with
-    # chunked=True, whose files store logT chunks of 1) must be rechunked before
-    # the einsum: da.einsum otherwise pairs every chunk of one operand with
-    # every chunk of the other, exploding the task graph and peak memory.
     eager = vdem_synthesis(raster, response)
     lazy = vdem_synthesis(
         raster.chunk({"logT": 1, "doppler_velocity": 2}),
@@ -439,7 +435,6 @@ def test_vdem_synthesis_rejects_the_legacy_vdop_axis(response, raster) -> None:
     # the other input's doppler_velocity alone: no error, wrong flux. It must fail loudly.
     with pytest.raises(ValueError, match=r"vdem uses the legacy 'vdop' dimension"):
         vdem_synthesis(raster.rename(doppler_velocity="vdop"), response)
-    # read_response keeps the vdop of a legacy response file
     with pytest.raises(ValueError, match=r"response uses the legacy 'vdop' dimension"):
         vdem_synthesis(raster, response.rename(doppler_velocity="vdop"))
 

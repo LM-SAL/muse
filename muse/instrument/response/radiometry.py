@@ -168,13 +168,10 @@ def transform_response_units(
     pixel_width, pixel_height : `astropy.units.Quantity`, optional
         Pixel angular size. If `None`, {pixel_width_sg} by {pixel_height_sg} for SG or
         {pixel_width_ci} by {pixel_height_ci} for CI.
-    gain : `astropy.units.Quantity`, optional
-        Camera gain, convertible to electron/DN. If `None`, the ``gain`` coordinate of
+    gain, pair_energy : `astropy.units.Quantity`, optional
+        Camera gain, convertible to electron/DN, and mean energy that frees one
+        electron-hole pair in silicon. If `None`, the coordinate of that name of
         ``response``, else the channel's value from ``instrument_defaults``.
-    pair_energy : `astropy.units.Quantity`, optional
-        Mean energy that frees one electron-hole pair in silicon. If `None`, the
-        ``pair_energy`` coordinate of ``response``, else the channel's value from
-        ``instrument_defaults``.
     instrument_defaults : `~muse.variables_schema.InstrumentDefaults`, optional
         The pixel sizes and calibrations to fall back on, by default
         `~muse.variables.DEFAULTS_MUSE`.
@@ -287,16 +284,12 @@ def transform_flux_units(
     detector : {"SG", "CI"}, optional
         Detector whose default calibration to use, case-insensitive, by default
         ``"SG"``.
-    gain : `astropy.units.Quantity`, optional
-        Camera gain, convertible to electron/DN, one value or one for each value of the
-        ``wavelength`` coordinate. If `None`, the ``gain`` coordinate of ``spectrum``, else
-        each line's channel value from ``instrument_defaults``. Read only for a conversion
-        to or from DN.
-    pair_energy : `astropy.units.Quantity`, optional
-        Mean energy that frees one electron-hole pair in silicon, one value or one for
-        each value of the ``wavelength`` coordinate. If `None`, the ``pair_energy``
-        coordinate of ``spectrum``, else each line's channel value from
-        ``instrument_defaults``. Read only for a conversion between photons and
+    gain, pair_energy : `astropy.units.Quantity`, optional
+        Camera gain, convertible to electron/DN, and mean energy that frees one
+        electron-hole pair in silicon, each one value or one for each value of the
+        ``wavelength`` coordinate. If `None`, the coordinate of that name of ``spectrum``,
+        else each line's channel value from ``instrument_defaults``. ``gain`` is read only
+        for a conversion to or from DN, ``pair_energy`` only for one between photons and
         electrons or DN.
     instrument_defaults : `~muse.variables_schema.InstrumentDefaults`, optional
         The calibrations to fall back on, by default `~muse.variables.DEFAULTS_MUSE`.

@@ -123,18 +123,11 @@ TESTED_STYLE = {"color": "tab:blue", "marker": "o", "markersize": 4, "linestyle"
 
 def figure_test(test_function):
     """
-    A decorator for a test that verifies the hash of the current figure or the returned
-    figure, with the name of the test function as the hash identifier in the library. A
-    PNG is also created in the 'result_image' directory, which is created on the current
-    path.
+    A decorator for a test that verifies the hash of the returned figure, or else of the
+    current one, stored in the library under the full name of the test.
 
-    All such decorated tests are marked with `pytest.mark.mpl_image` for convenient filtering.
-
-    Examples
-    --------
-    @figure_test
-    def test_simple_plot():
-        plt.plot([0,1])
+    The test is marked ``mpl_image_compare``; pytest.ini puts the images in
+    ``figure_test_images``.
     """
     hash_library_name = get_hash_library_name()
     hash_library_file = Path(__file__).parent / hash_library_name

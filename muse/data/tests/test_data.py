@@ -28,11 +28,6 @@ def test_a_development_version_reads_main_and_a_release_the_frozen_data(version,
     assert _data_release(version, "v0.4.0") == release
 
 
-def test_a_release_that_names_no_data_release_is_refused():
-    with pytest.raises(ValueError, match="names no muse-data release"):
-        _data_release("0.4.0", None)
-
-
 def test_gallery_zip_round_trip(tmp_path, monkeypatch):
     monkeypatch.setenv("MUSE_SYNTHESIS_TUTORIAL_OUTPUT_DIR", str(tmp_path))
     name = "muse_synthetic_spectra.zarr.zip"

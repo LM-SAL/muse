@@ -322,8 +322,8 @@ def create_fiasco_line_list(
     temperature, density, pressure, wavelength_range
         As for `create_chianti_line_list`.
     abundance : `str`, optional
-        CHIANTI abundance name; by default fiasco's, which need not be ChiantiPy's. The
-        name used is recorded in the ``abundance`` attribute.
+        As for `create_chianti_line_list`, but by default fiasco's, which need not be
+        ChiantiPy's.
     minimum_abundance : `float`, optional
         Elements with an abundance relative to hydrogen below this are skipped, by
         default 1e-21. Unlike in `create_chianti_line_list`, it combines with ``ion_list``.
@@ -495,11 +495,6 @@ def rank_line_list(line_list: xr.Dataset, effective_area: xr.DataArray | xr.Data
     `xarray.Dataset`
         The line list reordered along ``transition``, with ``brightness``: the peak of
         ``gofnt`` over the plasma grid, times the area if given, with its units.
-
-    Raises
-    ------
-    ValueError
-        If ``effective_area`` is not a curve along ``wavelength`` or lacks a unit.
     """
     brightness = line_list.gofnt.max(dim=[dim for dim in line_list.gofnt.dims if dim != "transition"])
     units = u.Unit(line_list.gofnt.attrs["units"])

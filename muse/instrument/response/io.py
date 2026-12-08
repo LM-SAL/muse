@@ -37,12 +37,7 @@ _NETCDF_SUFFIXES = {".nc", ".ncdf", ".netcdf"}
 _ZARR_SUFFIXES = {".zarr", ".zip"}
 
 
-def save_response(
-    response: xr.Dataset,
-    response_file: str | Path,
-    *,
-    chunks: Mapping[str, int] | None = None,
-) -> None:
+def save_response(response: xr.Dataset, response_file: str | Path) -> None:
     """
     Save a detector response as Zarr or NetCDF.
 
@@ -53,27 +48,17 @@ def save_response(
     response_file : `str` or `pathlib.Path`
         A zarr store, as a ``.zarr`` directory or one ``.zip`` file, or a netCDF file ending
         in ``.nc``, ``.ncdf`` or ``.netcdf``. An existing one is not overwritten.
-    chunks : mapping of `str` to `int`, optional
-        Per-dimension overrides of the defaults ``line=1``, ``doppler_velocity=20``, ``logT=1``,
-        ``pressure=1``, ``abundance=1`` and whole ``slit``/``detector_x_pixel`` planes. A value
-        larger than its dimension takes the whole dimension.
 
     Raises
     ------
     ValueError
-        If ``response`` is not in the layout `read_response` reads, ``response_file``
-        exists or has an unknown suffix, or ``chunks`` names a dimension ``response`` lacks
-        or a size that is not a positive integer.
+        If ``response`` is not in the layout `read_response` reads.
     FileExistsError
         If another save publishes ``response_file`` first.
-
-    Notes
-    -----
-    Zarr uses Blosc/Zstd level 3 with bit-shuffle, netCDF zlib level 1 with shuffle.
     """
     _validate_response(response, "response")
     response_file = _check_destination(response_file)
-    chunked = response.drop_encoding().chunk(_response_chunks(response, chunks))
+    chunked = response.drop_encoding().chunk(_response_chunks(response))
     _write_atomically(response_file, lambda staging: _write_chunked(chunked, staging, "detector_response"))
 
 
@@ -107,7 +92,7 @@ def _write_chunked(chunked: xr.Dataset, response_file: Path, variable: str) -> N
     )
 
 
-def _response_chunks(response: xr.Dataset, overrides: Mapping[str, int] | None) -> dict[str, int]:
+def _response_chunks(response: xr.Dataset) -> dict[str, int]:
     chunks = {
         name: min(size, response.sizes[name])
         for name, size in _DEFAULT_RESPONSE_CHUNKS.items()
@@ -116,19 +101,6 @@ def _response_chunks(response: xr.Dataset, overrides: Mapping[str, int] | None) 
     for name in ("slit", "detector_x_pixel"):
         if name in response.dims:
             chunks[name] = response.sizes[name]
-    if overrides is None:
-        return chunks
-    if not isinstance(overrides, Mapping):
-        msg = "chunks must be a mapping of dimension names to positive integers"
-        raise TypeError(msg)
-    for name, size in overrides.items():
-        if name not in response.dims:
-            msg = f"chunks contains unknown dimension: {name}"
-            raise ValueError(msg)
-        if isinstance(size, bool) or not isinstance(size, int | np.integer) or size <= 0:
-            msg = f"chunks[{name!r}] must be a positive integer"
-            raise ValueError(msg)
-        chunks[name] = min(int(size), response.sizes[name])
     return chunks
 
 
@@ -183,10 +155,8 @@ def read_response(
     number_of_slits : `int`, optional
         Keep the first ``number_of_slits`` slits, relabelled from 0, e.g. to match a raster
         from `muse.transforms.reshape_x_to_slit_step`. By default all.
-    logT_method : `str`, optional
-        Interpolation method for ``logT``, by default "nearest".
-    doppler_velocity_method : `str`, optional
-        Interpolation method for ``doppler_velocity``, by default "linear".
+    logT_method, doppler_velocity_method : `str`, optional
+        Interpolation methods, by default ``"nearest"`` and ``"linear"``.
     chunked : `bool`, optional
         If `True`, dask-backed with the on-disk chunks, so the response stays lazy and memory
         bounded through resampling and synthesis. By default `False`: numpy arrays read on
@@ -199,11 +169,8 @@ def read_response(
 
     Raises
     ------
-    TypeError
-        If ``logT`` or ``doppler_velocity`` is not a Quantity.
     ValueError
-        If a requested axis is empty, not finite, not convertible to the response's units or
-        wholly outside its range, or the file is not in that layout.
+        If a requested axis is empty, not finite or wholly outside the range of the response.
     """
     response_file = Path(response_file)
 
@@ -358,7 +325,7 @@ def align_response_and_vdem(
     Raises
     ------
     ValueError
-        If a required variable or coordinate is missing, malformed, or has no overlap.
+        If the response and the VDEM do not overlap along a coordinate.
     """
     if "detector_response" not in response:
         msg = "response must contain detector_response"
@@ -429,10 +396,7 @@ def read_responses(
     Raises
     ------
     ValueError
-        If no file is given, a file lacks a ``line`` dimension or ``channel`` coordinate, or the files
-        are of different instrument defaults or units.
-    TypeError
-        If ``logT`` or ``doppler_velocity`` is not a Quantity.
+        If no file is given, or the files are of different instrument defaults or units.
     """
     if not response_files:
         msg = "pass at least one response file"
@@ -494,14 +458,6 @@ def save_spectral_response(response: xr.Dataset, response_file: str | Path) -> N
         Dataset containing ``spectral_response``, ``wavelength_grid`` and ``line_wavelength``.
     response_file : `str` or `pathlib.Path`
         As for `save_response`.
-
-    Raises
-    ------
-    ValueError
-        If one of those variables is missing, or the destination exists or has an unknown
-        suffix.
-    FileExistsError
-        If another save publishes the destination first.
     """
     missing = [
         name for name in ("spectral_response", "wavelength_grid", "line_wavelength") if name not in response.variables

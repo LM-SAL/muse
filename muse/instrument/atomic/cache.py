@@ -4,17 +4,15 @@ Line lists and continua cached as zipped zarr stores, created once and then read
 
 import os
 import re
-import platform
+import tempfile
 import contextlib
 from pathlib import Path
-from datetime import UTC, datetime
 from collections.abc import Callable
 
 import numexpr
 import numpy as np
 import xarray as xr
 from threadpoolctl import threadpool_info, threadpool_limits
-from zarr.storage import ZipStore
 
 import astropy.units as u
 
@@ -26,7 +24,7 @@ from muse.instrument.atomic.linelist import (
     create_fiasco_line_list,
 )
 from muse.log import logger
-from muse.utils.utils import _to_zarr, _write_atomically
+from muse.utils.utils import _open_dataset_file, _to_zarr, _write_atomically
 
 __all__ = ["load_or_create_continuum", "load_or_create_line_list"]
 
@@ -56,12 +54,7 @@ def load_or_create_line_list(
     The file is ``line_list_<backend>_<lower>-<upper>A_<abundance>[_density].zarr.zip``,
     with ``_density`` for a density grid. A file with more plasma points than requested
     serves the requested ones. One on other temperatures, missing a requested plasma point
-    or with another minimum abundance is refused and left in place. Older cache files
-    without recorded wavelength limits must be rebuilt.
-
-    While a file is created, ``<file>.lock`` beside it names the creating process, and
-    another call for that file raises instead of waiting. A killed process leaves the
-    lock behind: delete it by hand.
+    or with another minimum abundance is refused and left in place.
 
     Parameters
     ----------
@@ -84,8 +77,7 @@ def load_or_create_line_list(
         Refuse a line list of another CHIANTI version than this, e.g. ``"11.0.2"``, as the
         file name does not carry it; by default any version is accepted.
     workers : `int`, optional
-        Processes the fiasco backend splits the ions over, by default 1; ``-1`` uses every
-        CPU this process may run on. Ignored by ``"chianti"``.
+        As for `muse.instrument.create_fiasco_line_list`; ignored by ``"chianti"``.
     threads : `int`, optional
         Upper limit on the BLAS, OpenMP and numexpr threads during the call, by default 4,
         and at most the CPUs this process may use; a pool set lower stays as it is.
@@ -99,15 +91,9 @@ def load_or_create_line_list(
 
     Raises
     ------
-    FileNotFoundError
-        If the file is missing and ``create_if_missing`` is `False`.
-    FileExistsError
-        If ``<file>.lock`` exists: another process is creating the file, or one that was
-        killed left its lock behind.
     ValueError
-        If ``backend`` is unknown, ``abundance`` holds characters that cannot go into a file
-        name, both or neither of ``pressure`` and ``density`` are given, the file does not
-        hold the request, or it is of another CHIANTI version.
+        If ``abundance`` holds characters that cannot go into a file name, or the file is
+        refused.
     """
     request = _PlasmaRequest(temperature, pressure, density)
     bounds = _validate_wavelength_range(wavelength_range)
@@ -126,20 +112,12 @@ def load_or_create_line_list(
             wavelength_range=u.Quantity(bounds, u.AA),
             minimum_abundance=minimum_abundance,
             **({"workers": workers} if backend == "fiasco" else {}),
-        ).assign_attrs(wavelength_range_angstrom=list(bounds))
+        )
 
     with _limited_threads(threads):
         line_list = _load_or_create(
-            path,
-            create,
-            request,
-            minimum_abundance,
-            create_if_missing=create_if_missing,
-            what="line list",
-            wavelength_range=bounds,
+            path, create, request, minimum_abundance, create_if_missing=create_if_missing, what="line list"
         )
-    # The cache's own record, not a property of the products made from it.
-    line_list.attrs.pop("wavelength_range_angstrom", None)
     found = str(line_list.attrs.get("chianti_version"))
     if chianti_version is not None and found != chianti_version:
         msg = (
@@ -169,8 +147,8 @@ def load_or_create_continuum(
     Read a continuum from a cache directory, creating it first if it is not there.
 
     The file is ``continuum_<backend>_<lower>-<upper>A_n<wavelengths>_<abundance>[_density].zarr.zip``.
-    It is served, refused and locked as for `load_or_create_line_list`, and refused on
-    other wavelengths too.
+    It is served and refused as for `load_or_create_line_list`, and refused on other
+    wavelengths too.
 
     Parameters
     ----------
@@ -196,8 +174,8 @@ def load_or_create_continuum(
 
     Raises
     ------
-    FileNotFoundError, FileExistsError, ValueError
-        As for `load_or_create_line_list`, without the CHIANTI version.
+    ValueError
+        As for `load_or_create_line_list`.
     """
     request = _PlasmaRequest(temperature, pressure, density)
     grid = np.asarray(wavelength_grid.to_value(u.AA), dtype=float)
@@ -313,7 +291,6 @@ def _load_or_create(
     create_if_missing: bool,
     what: str,
     wavelength_grid: np.ndarray | None = None,
-    wavelength_range: tuple[float, float] | None = None,
 ) -> xr.Dataset:
     """
     Create the file if missing, read it, check it against the request and return the
@@ -323,43 +300,30 @@ def _load_or_create(
         if not create_if_missing:
             msg = f"the {what} cache {path} does not exist, and create_if_missing is False"
             raise FileNotFoundError(msg)
-        with _creation_lock(path, what):
-            # Another process may have finished the file between the check above and the lock.
-            if not path.exists():
-                # Recorded here, so the check below does not rest on what a backend stores.
-                created = create().assign_attrs(minimum_abundance=minimum_abundance)
-                # One chunk per plasma point and temperature: a call reads only its points, within the compressor limit.
-                encoding = {
-                    name: {
-                        "chunks": tuple(
-                            1 if dim in (request.plasma_dim, "logT") else size
-                            for dim, size in zip(variable.dims, variable.shape, strict=True)
-                        )
-                    }
-                    for name, variable in created.data_vars.items()
-                    if request.plasma_dim in variable.dims
-                }
-                _write_atomically(path, lambda staging: _to_zarr(created, staging, encoding=encoding), overwrite=True)
+        # A directory that cannot be written to fails here, not after create(), which can take hours.
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tempfile.TemporaryFile(dir=path.parent).close()
+        # Recorded here, so the check below does not rest on what a backend stores.
+        created = create().assign_attrs(minimum_abundance=minimum_abundance)
+        # One chunk per plasma point and temperature: a call reads only its points, within the compressor limit.
+        encoding = {
+            name: {
+                "chunks": tuple(
+                    1 if dim in (request.plasma_dim, "logT") else size
+                    for dim, size in zip(variable.dims, variable.shape, strict=True)
+                )
+            }
+            for name, variable in created.data_vars.items()
+            if request.plasma_dim in variable.dims
+        }
+        _write_atomically(path, lambda staging: _to_zarr(created, staging, encoding=encoding), overwrite=True)
     logger.info(f"Reading the {what} from {path}")
     # Read back also when just created, so the first call returns what later ones will; lazily, for the part asked.
-    store = ZipStore(path, mode="r")
-    try:
-        cached = xr.open_zarr(store, consolidated=False, chunks=None, decode_coords="all")
-        if "trans_index" in cached.dims:
-            problem = "was written by muse 0.3, with its transitions along trans_index"
-        elif cached.attrs.get("minimum_abundance") != minimum_abundance:
+    with _open_dataset_file(path, decode_coords="all") as cached:
+        if cached.attrs.get("minimum_abundance") != minimum_abundance:
             problem = (
                 f"was created with the minimum abundance {cached.attrs.get('minimum_abundance')}, "
                 f"not the requested {minimum_abundance}"
-            )
-        elif wavelength_range is not None and "wavelength_range_angstrom" not in cached.attrs:
-            problem = "records no wavelength range (it was made by an earlier muse)"
-        elif wavelength_range is not None and not np.array_equal(
-            cached.attrs["wavelength_range_angstrom"], wavelength_range
-        ):
-            problem = (
-                f"records the wavelength range {cached.attrs['wavelength_range_angstrom']} Angstrom, "
-                f"not the requested {list(wavelength_range)}"
             )
         elif wavelength_grid is not None and (
             cached.sizes["wavelength_bin"] != wavelength_grid.size
@@ -372,37 +336,6 @@ def _load_or_create(
             msg = f"the {what} cache {path} {problem}; delete it or use another cache directory"
             raise ValueError(msg)
         return request.select(cached).load()
-    finally:
-        store.close()
-
-
-@contextlib.contextmanager
-def _creation_lock(path: Path, what: str):
-    """
-    Hold ``<path>.lock`` for the block: of several processes that miss a cache, one
-    creates it and the others stop instead of each computing it.
-    """
-    path.parent.mkdir(parents=True, exist_ok=True)
-    lock = path.with_name(f"{path.name}.lock")
-    # Who holds it, for the person who finds it left behind: a killed process cannot remove it.
-    job = os.environ.get("SLURM_JOB_ID")
-    owner = (
-        f"process {os.getpid()} on {platform.node()}{f', job {job}' if job else ''}, "
-        f"since {datetime.now(UTC):%Y-%m-%d %H:%M} UTC"
-    )
-    try:
-        with lock.open("x") as file:
-            file.write(owner)
-    except FileExistsError:
-        msg = (
-            f"the {what} cache {path} is being created by {lock.read_text() or 'another process'}; run again when "
-            f"it is done, or delete {lock} if that process has stopped"
-        )
-        raise FileExistsError(msg) from None
-    try:
-        yield
-    finally:
-        lock.unlink(missing_ok=True)
 
 
 @contextlib.contextmanager

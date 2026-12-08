@@ -87,12 +87,8 @@ def _density_index(vdem: xr.DataArray, density: xr.DataArray, response: xr.Datas
 
 def _validate_inputs(vdem: xr.Dataset, response: xr.Dataset, sum_over: Sequence[str]) -> tuple[u.UnitBase, u.UnitBase]:
     """
-    Check the slits, the legacy ``vdop`` axis, ``sum_over``, indexes and units.
-
-    Returns
-    -------
-    `tuple` of `astropy.units.Unit`
-        The units of ``vdem.vdem`` and ``response.detector_response``.
+    Check the slits, the legacy ``vdop`` axis, ``sum_over``, indexes and units; return
+    the units of ``vdem.vdem`` and ``response.detector_response``.
     """
     if "slit" in response.dims and "slit" not in vdem.dims and response.slit.size > 1:
         msg = "response has a slit dimension and number of slits are greater than one, but vdem does not"
@@ -200,13 +196,10 @@ def vdem_synthesis(
     Raises
     ------
     ValueError
-        If an input fails validation (missing units, mismatched slit dimensions, the
-        legacy ``vdop`` axis, a ``sum_over`` dimension missing from the response, or a
-        shared dimension indexed on only one input), or shared indexed coordinates differ;
-        regrid with `muse.instrument.align_response_and_vdem`. Also if ``density`` lacks
-        units convertible to cm^-3, has a dimension ``vdem.vdem`` lacks or labels that
-        differ from the VDEM's, or the response has no ``logD`` axis or repeats a value on
-        it, or ``vdem.vdem`` already has one.
+        If the inputs have mismatched slit dimensions or the legacy ``vdop`` axis, a
+        ``sum_over`` dimension is missing from the response, or shared indexed coordinates
+        differ; regrid with `muse.instrument.align_response_and_vdem`. With ``density``, if
+        the response repeats a value on ``logD`` or ``vdem.vdem`` already has that axis.
     MemoryError
         With ``backend="torch"`` on an accelerator, if one row of the product does not fit
         next to the response.

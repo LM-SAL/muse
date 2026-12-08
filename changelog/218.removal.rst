@@ -1,0 +1,1 @@
+``muse.log.log_gpu_status`` and the ``chunks`` argument of ``muse.instrument.save_response`` are removed; responses are saved with the chunks they always had by default.

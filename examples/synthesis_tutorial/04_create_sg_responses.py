@@ -23,7 +23,7 @@ from muse.instrument import (
 from muse.variables import DEFAULTS_MUSE
 
 ##############################################################################
-# Open the line lists from the previous step.
+# The abundance of the line lists and, per band, the main lines and the label of the file names.
 
 abundance = "sun_coronal_2021_chianti"
 bands = {

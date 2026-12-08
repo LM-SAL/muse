@@ -470,7 +470,6 @@ def test_apply_exposure_time_turns_a_rate_into_counts() -> None:
     assert float(out.exposure_time) == 30.0
     assert out.exposure_time.attrs["units"] == "s"
     assert out.attrs["history"][-1].startswith("apply_exposure_time(")
-    # The input is left as it was.
     np.testing.assert_array_equal(spectrum.flux.values, rate)
     assert spectrum.flux.attrs["units"] == "DN / ms"
     assert "exposure_time" not in spectrum.coords

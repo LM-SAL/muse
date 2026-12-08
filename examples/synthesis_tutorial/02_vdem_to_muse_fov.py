@@ -16,7 +16,7 @@ from muse.data import open_example_dataset
 from muse.transforms import match_fov, reshape_slit_step_to_x, reshape_x_to_slit_step
 
 ##############################################################################
-# First we will load the example VDEM.
+# The example VDEM.
 
 vdem = open_example_dataset("muse_example_vdem.zarr.zip", chunked=True)
 
@@ -47,7 +47,7 @@ vdem_muse_fov_slit = reshape_x_to_slit_step(vdem_muse_fov)
 print(vdem_muse_fov_slit)
 
 ##############################################################################
-# Now we will visualize the reshaped data.
+# All slits at one raster step, and one slit across the raster steps.
 
 slit_step_intensity = reshape_x_to_slit_step(muse_fov_intensity.to_dataset(name="vdem")).vdem
 selected_step = 0

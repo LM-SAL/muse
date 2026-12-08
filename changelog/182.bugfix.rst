@@ -1,1 +1,0 @@
-`muse.instrument.read_response` and `muse.instrument.align_response_and_vdem` keep a requested ``logT`` or ``doppler_velocity`` point that lies beyond an end of the response grid by up to 16 float32 rounding steps, such as a VDEM ``logT`` of 4.5999999 against a response starting at 4.6, where muse 0.3 dropped its bin.

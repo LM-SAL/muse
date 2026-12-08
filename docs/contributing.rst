@@ -4,17 +4,11 @@ Contributing
 
 ``muse`` is open-source and community-developed, and welcomes feedback, bug reports, code and pull request reviews.
 
-Providing Feedback
-==================
+Feedback and bug reports
+========================
 
 Open an issue on the `issue tracker`_, comment in the `muse discussion`_, or email ``nfreij@seti.org``.
-Criticism, questions about current or future capabilities, and praise are all welcome.
-
-Reporting Bugs
-==============
-
-Report bugs and unexpected behavior on the `issue tracker`_, ideally with a short code example that reproduces them.
-If you are not sure it is a bug, email ``nfreij@seti.org``.
+Criticism, questions about current or future capabilities, and praise are all welcome; a bug report is best with a short code example that reproduces it.
 
 Contributing Code
 =================

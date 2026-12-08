@@ -4,7 +4,7 @@ Guidance for AI agents in repo. Keep changes minimal, typed-by-units, tested. Wh
 
 ## Project
 
-`muse` — Python library to analyze and reduce data from MUSE (Multi-slit Solar Explorer) mission. Pre-alpha. Core domain objects = `xarray` datasets carrying `astropy.units` quantities. Repo: `LM-SAL/muse`.
+`muse` — Python library for the MUSE (Multi-slit Solar Explorer) mission: builds instrument responses, synthesizes spectra from solar simulations and analyzes them. It does not read observations yet. Pre-alpha. Core domain objects = `xarray` datasets carrying `astropy.units` quantities. Repo: `LM-SAL/muse`.
 
 ## Environment & commands
 
@@ -18,8 +18,8 @@ tox -e py314                                                              # full
 tox -e build_docs                                                         # build Sphinx docs
 ```
 
-- `.venv/` in repo is **not** dev env — transient venv created by `tox-uv` when running `tox`. Don't rely on it for ad-hoc commands.
-- Python ≥ 3.13 (CI runs 3.13, 3.14). `tox` deps resolve via `uv.lock` (generated on first tox run, gitignored).
+- `tox` builds its environments under `.tox/` with `tox-uv`, from `pyproject.toml` (no lock file). They are **not** dev env — don't rely on them for ad-hoc commands.
+- Python ≥ 3.13 (CI runs 3.13, 3.14).
 - Lint/format = **ruff** (config in `.ruff.toml`), run via pre-commit:
   ```bash
   pre-commit run --all-files          # full hook list in .pre-commit-config.yaml
@@ -39,7 +39,7 @@ muse/                  package
   <subpkg>/tests/      tests live next to the code they cover
   tests/helpers.py     fake data builders (fake_vdem/fake_response style)
   conftest.py          shared pytest fixtures
-docs/                  Sphinx (numpydoc); also doctested by pytest
+docs/                  Sphinx sources
 changelog/             towncrier news fragments (for changes a user must know of)
 examples/              sphinx-gallery scripts (looser lint rules)
 ```
@@ -57,28 +57,21 @@ examples/              sphinx-gallery scripts (looser lint rules)
   ```
 - **Logging:** `from muse.log import logger` (loguru). No `print` in library code. `change_logging_level` is an app-level convenience that replaces all Loguru sinks — for user scripts/notebooks only; never call it from library code or at import.
 - **Immutable config:** instrument parameters live on frozen attrs class `InstrumentDefaults`; create variants with `attrs.evolve`, never by mutation.
-- **mixedCase allowed for science names** (`logT`, `SG_resp`, `pixel_width_CI`, `doppler_velocity`) — ruff `N8xx` intentionally relaxed. Follow existing names; don't "fix" to snake_case.
+- **mixedCase allowed for science names** (`logT`, `pixel_width_CI`, `doppler_velocity`) — ruff `N8xx` intentionally relaxed. Follow existing names; don't "fix" to snake_case.
 - **Line length 120**, double quotes, ruff-format owns formatting (don't hand-format).
-- Keep module import cheap: **lazy-import heavy optional deps** (`torch`, `ChiantiPy`) inside functions where module imported at package init (see `log.py:log_gpu_status`). Ruff's `TID253` enforces this for `torch`, `ChiantiPy`, `fiasco`, `matplotlib`, `aiapy`, `joblib` and `psutil` (tests, examples and docs are exempt); a leaf submodule not imported by any package `__init__` may import one at top level with `# noqa: TID253` and the reason. The `sdist_verify` CI job imports every package from an install without extras. On `ImportError`, point at the extra (e.g. `pip install muse[chianti]`).
+- Keep module import cheap: **lazy-import heavy optional deps** (`torch`, `ChiantiPy`) inside functions where module imported at package init. Ruff's `TID253` enforces this for `torch`, `ChiantiPy`, `fiasco`, `matplotlib`, `aiapy`, `joblib` and `psutil` (tests, examples and docs are exempt); a leaf submodule not imported by any package `__init__` may import one at top level with `# noqa: TID253` and the reason. The `sdist_verify` CI job imports every package from an install without extras. On `ImportError`, point at the extra (e.g. `pip install muse[chianti]`).
 
 ## Units & data model
 
-- Quantities use `astropy.units`; converters normalize to canonical unit on construction (e.g. arcsec, Angstrom, km/s). Don't strip units mid-pipeline.
+- **Read `docs/design.rst` before changing code that builds or returns a dataset.** It holds the rules, with their reasons, on units in attrs, immutable datasets and their two finalizers, host xarray options and lineage.
 - Primary containers = `xarray.Dataset`/`DataArray`. Spatial/spectral axes have conventional names: `x`, `y`, `slit`, `step`, `logT`, `doppler_velocity`, `channel`, `line`, `detector_x_pixel`, `detector_wavelength`, `transition`, `logD`.
-- Functions returning dataset record provenance via `add_history(ds, locals(), func)`; preserve when editing pipeline functions — recorded call string asserted in some tests. `add_history` alone owns `history`/`date_created`/`date_modified`/`muse_version`; multi-input results inherit lineage via `add_history(..., sources=(a, b))`. `update_attrs` copies only non-provenance attrs.
-- **Finalize every newly constructed dataset:** preserve its intrinsic attrs, explicitly copy or merge non-provenance source attrs with `update_attrs`, then call `add_history(..., sources=(...))` so every source lineage and the producing call are recorded. For concatenation, choose `combine_attrs` explicitly; never accept xarray's implicit first-input attrs.
-- **Finalizer exception to immutability:** `add_history` and `update_attrs` mutate in place and return `None`; call them only on newly constructed outputs the function owns (name the result first), never on caller-owned inputs.
-- **Treat datasets as immutable; never mutate inputs in place.** Build new objects with `assign`/`assign_coords` — these share underlying arrays (cheap, no large copy). Don't `ds.copy(deep=True)` whole dataset just to add/tweak a coord or attr.
-- **Deep-copy only the one array you overwrite** (`ds.assign(SG_resp=ds.SG_resp.copy(deep=True))`), never entire dataset.
-- **Attrs shared on shallow copies.** Set attrs on freshly computed `DataArray` before `assign_coords`, or use `.assign_attrs(...)`; don't mutate `ds.var.attrs[...]` on shared object — leaks back to caller.
-- **Never rely on host xarray options.** `import muse` must not call `xr.set_options`, so code runs under whatever options the host set. Consequences: (1) don't assume attrs survive reductions/arithmetic — set attrs explicitly on outputs (or pass `keep_attrs=True` to that one call); (2) pass combine kwargs (`data_vars`, `coords`, `compat`, `join`, `combine_attrs`) explicitly to every `xr.concat`/`xr.merge` — ambiguous defaults raise `FutureWarning` = CI failure.
+- Functions returning dataset record provenance via `add_history(ds, locals(), func)`; preserve when editing pipeline functions — recorded call string asserted in some tests.
 - **For large data, stay lazy** (dask-backed chunked zarr): operations build lazy graph, memory stays bounded, originals untouched until `.compute()`/write.
-- **Validate units at trust boundaries** with `require_unit` (`muse.utils.utils`); compose domain checks on top (see `synthesis._validate_inputs`).
 
 ## Testing
 
 - `pytest` with `pytest.ini`. **Warnings are errors** (`filterwarnings = error`) — new `DeprecationWarning` fails CI; fix it or add justified ignore with comment/issue link.
-- Doctests run on docstrings and `.rst` (`doctest_plus`, `--doctest-rst`). Keep doctest examples runnable.
+- Doctest collection is on for docstrings and `.rst` (`doctest_plus`, `--doctest-rst`); there are none today, and a `>>>` example you add runs as a test.
 - Tests live in `muse/<subpkg>/tests/test_*.py`. Build inputs from `muse/tests/helpers.py` fakes + `conftest.py` fixtures; avoid real data files.
 - `remote_data`/`online` markers gate network tests (`remote_data_strict = true`); `chianti` gates tests requiring a local CHIANTI database; default runs exclude all of them. `mpl_image_compare` applied via `figure_test` decorator, not by hand.
 - In `test_*.py`, `assert` and `N806` allowed (relaxed in `.ruff.toml`).
@@ -95,5 +88,5 @@ examples/              sphinx-gallery scripts (looser lint rules)
 - CHIANTI (`muse/instrument/atomic/`): the ChiantiPy backend needs the `[chianti]` extra + `XUVTOP` env var pointing at a local CHIANTI database; the fiasco backend needs the `[fiasco]` extra + fiasco's own HDF5 database. Live ChiantiPy and fiasco tests are `chianti`-marked and run in a dedicated CI job (`chianti` in `ci.yaml`) that downloads/caches both databases and fails if either backend or database is missing; locally they skip without them; validation tests run offline without either.
 - Gallery examples listed in `UNRUN` in `docs/conf.py` (such as `examples/synthesis_tutorial/01_create_vdem.py`) are rendered without execution in the default docs build and on Read the Docs, but the `chianti` CI job runs them (`tox -e build_docs-fullgallery`). Skip or unskip an example by editing that list: its file name and page address stay. Run a changed listed example in full before pushing; tutorial 01 needs the MURaM snapshot from `fetch_example_data("flare_nature_astro")` (1.4 GB).
 - `.history/` = editor backup noise — ignore; excluded from pytest.
-- Legacy `.isort.cfg` exists but ruff is source of truth for lint (isort rules `I` delegated to isort pre-commit hook).
+- Import order belongs to the isort pre-commit hook, configured in `.isort.cfg`; ruff's `I` rules are off (`.ruff.toml`).
 - `muse/_version.py` generated by setuptools-scm — never edit by hand.

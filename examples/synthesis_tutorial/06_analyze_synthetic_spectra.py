@@ -16,7 +16,7 @@ from muse.synthesis import calculate_moments, wavelength_to_doppler
 from muse.transforms import reshape_slit_step_to_x
 
 ##############################################################################
-# First, we will load the synthetic spectra from the previous tutorial.
+# The synthetic spectra of the previous tutorial.
 
 spectrum = open_example_dataset("muse_synthetic_spectra.zarr.zip", chunked=True)
 

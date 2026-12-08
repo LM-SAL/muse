@@ -1,7 +1,3 @@
-"""
-Tests for CHIANTI-line Gaussian spectral responses.
-"""
-
 import numpy as np
 import pytest
 import xarray as xr
@@ -13,9 +9,6 @@ from astropy.stats import gaussian_sigma_to_fwhm
 from muse.instrument import create_effective_area
 from muse.instrument.response.spectral import create_log_wavelength_edges, create_spectral_response
 from muse.tests.helpers import fake_effective_area, fake_line_list
-
-pytest.importorskip("numexpr")
-pytest.importorskip("periodictable")
 
 RESPONSE_NORMALIZATION = 1e-27
 DEFAULT_WAVELENGTH_GRID = np.arange(170.0, 172.002, 0.002) * u.AA
@@ -492,10 +485,6 @@ def test_contaminants_take_the_area_at_their_own_wavelengths():
 
 
 def test_inputs_in_other_units_give_the_same_response():
-    """
-    Every input is converted, not taken as Angstrom, km/s, erg cm3 / (s sr) or cm2, and
-    is left as it was.
-    """
     line_list = fake_line_list(1)
     area = fake_effective_area(np.linspace(1.0, 2.0, 20), np.linspace(169.0, 173.0, 20))
     line_list_si = line_list.assign(

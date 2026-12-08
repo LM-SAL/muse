@@ -46,13 +46,7 @@ from muse.instrument.response.spectral import (
     create_spectral_response,
 )
 from muse.log import logger
-from muse.utils.utils import (
-    _inherit_history,
-    _instrument_defaults_label,
-    _open_dataset_file,
-    _written_in_full,
-    add_history,
-)
+from muse.utils.utils import _inherit_history, _instrument_defaults_label, _written_in_full, add_history
 from muse.variables import DEFAULTS_MUSE
 from muse.variables_schema import InstrumentDefaults, _required
 
@@ -83,13 +77,10 @@ def generate_sg_responses(
     pressure: u.Quantity | None = None,
     density: u.Quantity | None = None,
     doppler_velocity: u.Quantity | None = None,
-    main_lines_by_channel: Mapping[int | u.Quantity, Sequence[str]] | None = None,
-    instrumental_fwhm_by_channel: Mapping[int | u.Quantity, u.Quantity] | None = None,
     maximum_contaminants: int = 10000,
     minimum_abundance: float = _MINIMUM_ABUNDANCE,
     line_list_backend: str = "fiasco",
     line_list_wavelength_range: u.Quantity | None = None,
-    line_list_file: str | Path | None = None,
     transition_boosts: Mapping[tuple[str, int, int], float] | None = None,
     transition_selection: Iterable[tuple[str, int, int]] | None = None,
     cache_directory: str | Path | None = None,
@@ -143,12 +134,6 @@ def generate_sg_responses(
         of the two, by default 3e14, 3e15 and 3e16 K / cm3.
     doppler_velocity : `astropy.units.Quantity`, optional
         By default -1000 to 1000 km / s in steps of 10 km / s.
-    main_lines_by_channel : `dict`, optional
-        The ``full_name`` of a channel's main lines, keyed by the channel in Angstrom (an
-        `int`) or as a wavelength; other channels keep those of ``instrument_defaults``.
-    instrumental_fwhm_by_channel : `dict`, optional
-        The instrumental FWHM of a channel, keyed alike; other channels keep that of
-        ``instrument_defaults``.
     maximum_contaminants : `int`, optional
         How many of the brightest other lines of a waveband are summed into the contaminant
         products, by default 10000; below 1 there are none.
@@ -160,11 +145,6 @@ def generate_sg_responses(
         The range of the line list, by default from the lowest to the highest end of the
         files' wavebands. A wider one, e.g. covering the imager's files too, lets separate
         calls share one cached line list.
-    line_list_file : `str` or `pathlib.Path`, optional
-        A netCDF file or zarr store to use instead of the cache: the line list of the one
-        abundance in ``abundances``, on ``temperature`` and holding the plasma points.
-        ``line_list_backend``, ``minimum_abundance``, ``create_if_missing`` and ``workers``
-        then do not apply to the line list.
     transition_boosts : `dict`, optional
         Passed to `muse.instrument.boost_transitions` once the line list is read; the cache
         is left as made.
@@ -183,11 +163,9 @@ def generate_sg_responses(
         call that stopped halfway; one made with other settings raises. By default an
         existing product raises.
     workers : `int`, optional
-        Processes the fiasco backend splits the ions over, by default 1; ``-1`` uses every
-        CPU this process may run on. Unused by ChiantiPy.
+        As for `muse.instrument.create_fiasco_line_list`; unused by ChiantiPy.
     threads : `int`, optional
-        Upper limit on the BLAS, OpenMP and numexpr threads during the call, by default 4,
-        and at most the CPUs this process may use; a pool set lower stays as it is.
+        As for `muse.instrument.load_or_create_line_list`.
 
     Returns
     -------
@@ -201,17 +179,9 @@ def generate_sg_responses(
 
     Raises
     ------
-    TypeError
-        If ``maximum_contaminants`` is not an integer.
     ValueError
-        If an option is not valid, two products would get one name, a product exists and
-        ``skip_existing`` is `False`, a file is of no SG channel, or a line list does not
-        hold the requested temperatures and plasma points.
-    FileNotFoundError
-        If a line list is missing and ``create_if_missing`` is `False`.
-    FileExistsError
-        If another process is creating the line list; see
-        `muse.instrument.load_or_create_line_list`.
+        If two products would get one name, or a line list does not hold the requested
+        temperatures and plasma points.
     """
     instrument_defaults = DEFAULTS_MUSE if instrument_defaults is None else instrument_defaults
     if transition_selection is not None and not isinstance(transition_selection, Collection):
@@ -221,7 +191,8 @@ def generate_sg_responses(
     settings = {
         "instrument_defaults": instrument_defaults,
         "maximum_contaminants": maximum_contaminants,
-        **_line_list_settings(line_list_file, line_list_backend, minimum_abundance),
+        "line_list_backend": line_list_backend,
+        "minimum_abundance": minimum_abundance,
     }
     with _limited_threads(threads):
         run = _Run(generate_sg_responses, settings, call_inputs)
@@ -229,17 +200,15 @@ def generate_sg_responses(
         if not isinstance(maximum_contaminants, Integral):
             msg = f"maximum_contaminants must be an integer, got {maximum_contaminants!r}"
             raise TypeError(msg)
-        main_lines_by_sg_channel = _main_lines_by_sg_channel(main_lines_by_channel, instrument_defaults)
-        instrumental_fwhm_by_sg_channel = _instrumental_fwhm_by_sg_channel(
-            instrumental_fwhm_by_channel, instrument_defaults
-        )
+        main_lines_by_sg_channel = _main_lines_by_sg_channel(instrument_defaults)
+        fwhm = _required(instrument_defaults, "instrumental_fwhm_SG")
+        instrumental_fwhm_by_sg_channel = dict(zip(fwhm.channel.values.tolist(), fwhm.data, strict=True))
         wavebands = u.Quantity([_sg_waveband(_channel(area), instrument_defaults) for area in run.effective_areas])
         load_line_list = _line_list_loader(
             run,
             # The wavebands, not the effective areas: those may span far more and slow the line list.
             u.Quantity([wavebands.min(), wavebands.max()]),
             wavelength_range=line_list_wavelength_range,
-            line_list_file=line_list_file,
             backend=line_list_backend,
             transition_boosts=transition_boosts,
             transition_selection=transition_selection,
@@ -256,14 +225,7 @@ def generate_sg_responses(
                 (tag, kind): (f"sg_{channel}_{tag}_{kind}", "") for tag in tags for kind in ("waveband", "detector")
             }
 
-        def settings_of(area: xr.Dataset) -> dict:
-            channel = _channel(area)
-            return {
-                "main_lines": main_lines_by_sg_channel[channel],
-                "instrumental_fwhm": instrumental_fwhm_by_sg_channel[channel],
-            }
-
-        for abundance, tasks in run.plan(names_of, settings_of).items():
+        for abundance, tasks in run.plan(names_of).items():
             line_list = load_line_list(abundance) if tasks else None
             for area, plasma_point, names in tasks:
                 _write_sg_products(
@@ -325,15 +287,11 @@ def generate_sg_continuum_responses(
         By default -1000 to 1000 km / s in steps of 200 km / s.
     wavelength_step : `astropy.units.Quantity`, optional
         Sampling of the fine grid, by default 0.01 Angstrom.
-    minimum_abundance : `float`, optional
-        Elements less abundant than this are left out of the continuum, by default 1e-21.
     continuum_backend : {"chianti", "fiasco"}, optional
         What creates a missing continuum, by default ``"fiasco"``.
-    cache_directory : `str` or `pathlib.Path`, optional
-        Where `muse.instrument.load_or_create_continuum` stores the continua, by default
-        ``output_directory / "cache"``.
-    create_if_missing, skip_existing, workers, threads
-        As for `generate_sg_responses`, for the continuum in place of the line list.
+    minimum_abundance, cache_directory, create_if_missing, skip_existing, workers, threads
+        As for `generate_sg_responses`, for the continuum of
+        `muse.instrument.load_or_create_continuum` in place of the line list.
 
     Returns
     -------
@@ -345,7 +303,7 @@ def generate_sg_continuum_responses(
 
     Raises
     ------
-    ValueError, FileNotFoundError, FileExistsError
+    ValueError
         As for `generate_sg_responses`, for the continuum in place of the line list.
     """
     instrument_defaults = DEFAULTS_MUSE if instrument_defaults is None else instrument_defaults
@@ -386,13 +344,7 @@ def generate_sg_continuum_responses(
                     **_detector_kwargs(area, "SG", instrument_defaults),
                 )
                 mapped = map_response_to_sg_detector(photons, channel=channel, instrument_defaults=instrument_defaults)
-                run.write(
-                    mapped.assign(effective_area=_curve(area)),
-                    names["continuum"],
-                    save_response,
-                    abundance=abundance,
-                    effective_area_file=area.attrs["effective_area_file"],
-                )
+                run.write(mapped, names["continuum"], save_response, area, abundance)
         return run.products()
 
 
@@ -416,7 +368,6 @@ def generate_ci_responses(
     minimum_abundance: float = _MINIMUM_ABUNDANCE,
     line_list_backend: str = "fiasco",
     line_list_wavelength_range: u.Quantity | None = None,
-    line_list_file: str | Path | None = None,
     transition_boosts: Mapping[tuple[str, int, int], float] | None = None,
     transition_selection: Iterable[tuple[str, int, int]] | None = None,
     cache_directory: str | Path | None = None,
@@ -461,20 +412,16 @@ def generate_ci_responses(
         Whether the continuum goes into the products, by default `True`.
     continuum_backend : {"chianti", "fiasco"}, optional
         What creates a missing continuum, by default ``"fiasco"``.
-    minimum_abundance : `float`, optional
-        Elements less abundant than this are left out of the line list and the continuum, by
-        default 1e-21.
-    line_list_backend, line_list_file
+    minimum_abundance
+        As for `generate_sg_responses`, for the line list and the continuum alike.
+    line_list_backend
         As for `generate_sg_responses`.
     line_list_wavelength_range : `astropy.units.Quantity`, optional
         The range of the line list, by default the one the files span. Pass that of every
         file to separate calls, so that they share one cached line list.
     transition_boosts, transition_selection
         As for `generate_sg_responses`.
-    cache_directory : `str` or `pathlib.Path`, optional
-        Where the line lists and the continua are stored, by default
-        ``output_directory / "cache"``.
-    create_if_missing, skip_existing, workers, threads
+    cache_directory, create_if_missing, skip_existing, workers, threads
         As for `generate_sg_responses`, for the line list and the continuum alike.
 
     Returns
@@ -493,9 +440,7 @@ def generate_ci_responses(
 
     Raises
     ------
-    TypeError
-        If ``maximum_lines`` is not an integer.
-    ValueError, FileNotFoundError, FileExistsError
+    ValueError
         As for `generate_sg_responses`, for the line list and the continuum alike.
     """
     instrument_defaults = DEFAULTS_MUSE if instrument_defaults is None else instrument_defaults
@@ -509,9 +454,8 @@ def generate_ci_responses(
         "bin_fractional_width": bin_fractional_width,
         "include_continuum": include_continuum,
         **({"continuum_backend": continuum_backend} if include_continuum else {}),
-        **_line_list_settings(line_list_file, line_list_backend, minimum_abundance),
-        # The continuum is cut at the minimum abundance also when the line list is a given file.
-        **({"minimum_abundance": minimum_abundance} if include_continuum else {}),
+        "line_list_backend": line_list_backend,
+        "minimum_abundance": minimum_abundance,
     }
     with _limited_threads(threads):
         if not isinstance(maximum_lines, Integral):
@@ -531,7 +475,6 @@ def generate_ci_responses(
             needed_range,
             # CI can include lines shifted in from outside this channel's area.
             wavelength_range=_or_default(line_list_wavelength_range, needed_range),
-            line_list_file=line_list_file,
             backend=line_list_backend,
             transition_boosts=transition_boosts,
             transition_selection=transition_selection,
@@ -622,13 +565,12 @@ class _Run:
         if not self.effective_areas:
             msg = "pass at least one effective-area file"
             raise ValueError(msg)
-        # The area and its channel's settings join per product, a line-list file once the names pass.
-        self._line_list_file = call_inputs.get("line_list_file")
+        # The area and its channel's settings join per product.
         self._shaping = {
             **settings,
             **{name: call_inputs[name] for name in _SHAPING_INPUTS if name in call_inputs},
             # Continuum products take no line list; _line_list_loader sets the range of line products.
-            **({"line_list_wavelength_range": None} if self._line_list_file is None else {}),
+            "line_list_wavelength_range": None,
         }
         self._paths = {}
         self._done = {}
@@ -649,8 +591,8 @@ class _Run:
 
         ``names_of(area)`` maps a key of the caller's choice to the ``(prefix, units
         tag)`` of each product; ``settings_of(area)`` gives what else shapes them, such
-        as the channel's main lines. A name is a product's path below the output
-        directory, without suffix.
+        as what an imager response holds along ``line``. A name is a product's path
+        below the output directory, without suffix.
         """
         tasks = {
             abundance: [
@@ -667,12 +609,6 @@ class _Run:
             ]
             for abundance in self.abundances
         }
-        if earlier := sorted(self.output_directory.glob("respfunc_*.zarr.zip")):
-            msg = (
-                f"{self.output_directory} holds products of an earlier muse, such as {earlier[0].name}, which this "
-                "one names otherwise and would make again beside them: use another output directory"
-            )
-            raise ValueError(msg)
         every_name = [name for group in tasks.values() for *_, names in group for name in names.values()]
         if duplicates := sorted(name for name, count in Counter(every_name).items() if count > 1):
             msg = (
@@ -680,8 +616,6 @@ class _Run:
                 "for two effective-area files of one channel, or pressures that agree to six significant digits"
             )
             raise ValueError(msg)
-        if self._line_list_file is not None:
-            self._shaping["line_list"] = _line_list_identity(self._line_list_file)
         for group in tasks.values():
             for area, _, names in group:
                 digest = self._settings_digest(area, settings_of(area) if settings_of else {})
@@ -709,7 +643,7 @@ class _Run:
             if metadata.get("settings_digest") != self._settings_digests[name]:
                 msg = (
                     f"the product {kept} was made with other settings than this call's, such as another grid, "
-                    "effective area, main line or line list: use another output directory"
+                    "effective area or line list: use another output directory"
                 )
                 raise ValueError(msg)
             self._done[name] = kept
@@ -733,21 +667,25 @@ class _Run:
             digest.update(f"{name}={_written_in_full(values[name])};".encode())
         return digest.hexdigest()[:12]
 
-    def write(self, dataset: xr.Dataset, name: str, save: Callable, **attrs) -> None:
+    def write(self, dataset: xr.Dataset, name: str, save: Callable, area: xr.Dataset, abundance: str) -> None:
         """
-        Write ``dataset`` with ``save`` as the product ``name``, unless it is kept.
+        Write ``dataset`` with ``save`` as the product ``name`` of ``area`` and
+        ``abundance``, unless it is kept.
         """
         if name in self._done:
             logger.info(f"Keeping the existing {self._done[name].name}")
             return
         # One dimension order for every product, whatever order its parts came in.
-        dataset = dataset.transpose(
-            "line", "doppler_velocity", "logT", self.request.plasma_dim, ..., missing_dims="ignore"
-        ).assign_attrs(
-            author=self.author,
-            effective_area_label=self.effective_area_label,
-            settings_digest=self._settings_digests[name],
-            **attrs,
+        dataset = (
+            dataset.assign(effective_area=_curve(area))
+            .transpose("line", "doppler_velocity", "logT", self.request.plasma_dim, ..., missing_dims="ignore")
+            .assign_attrs(
+                author=self.author,
+                effective_area_label=self.effective_area_label,
+                settings_digest=self._settings_digests[name],
+                abundance=abundance,
+                effective_area_file=area.attrs["effective_area_file"],
+            )
         )
         add_history(dataset, self.settings, self.generator)
         save(dataset, self._paths[name])
@@ -763,20 +701,6 @@ class _Run:
 
 # Inputs besides the settings that shape a product; the others only place, sign or run it, or are in its name.
 _SHAPING_INPUTS = ("temperature", "density", "doppler_velocity", "transition_boosts", "transition_selection")
-
-
-def _line_list_identity(line_list_file: str | Path) -> dict:
-    """
-    Tell a line-list file from another of its name without reading it, by the size and
-    last write of its files, which any rewrite changes.
-    """
-    path = Path(line_list_file)
-    statuses = [part.stat() for part in ([path] if path.is_file() else path.rglob("*")) if part.is_file()]
-    return {
-        "name": path.name,
-        "size": sum(status.st_size for status in statuses),
-        "written": max((status.st_mtime_ns for status in statuses), default=0),
-    }
 
 
 def _write_sg_products(
@@ -812,9 +736,8 @@ def _write_sg_products(
         return transform_response_units(response, _PHOTON_UNITS, channel=channel, detector="SG", **detector_kwargs)
 
     def write(cube: xr.Dataset, on_detector: xr.Dataset, tag: str) -> None:
-        attrs = {"abundance": abundance, "effective_area_file": area.attrs["effective_area_file"]}
-        run.write(cube.assign(effective_area=curve), names[tag, "waveband"], save_spectral_response, **attrs)
-        run.write(on_detector.assign(effective_area=curve), names[tag, "detector"], save_response, **attrs)
+        run.write(cube, names[tag, "waveband"], save_spectral_response, area, abundance)
+        run.write(on_detector, names[tag, "detector"], save_response, area, abundance)
 
     main = photon_response(line_list, main_lines=main_lines)
     for line in main_lines:
@@ -906,12 +829,11 @@ def _write_ci_products(
 
     detector_kwargs = _detector_kwargs(area, "CI", instrument_defaults)
     photons = transform_response_units(cube, _PHOTON_UNITS, channel=channel, detector="CI", **detector_kwargs)
-    attrs = {"abundance": abundance, "effective_area_file": area.attrs["effective_area_file"]}
-    run.write(photons.assign(effective_area=curve), names["waveband"], save_spectral_response, **attrs)
+    run.write(photons, names["waveband"], save_spectral_response, area, abundance)
     # In DN alone: an integral in photons has lost the wavelengths its DN depend on.
     in_dn = transform_response_units(photons, _DN_UNITS, channel=channel, detector="CI", **detector_kwargs)
     on_detector = map_response_to_ci_detector(in_dn, channel=channel)
-    run.write(on_detector.assign(effective_area=curve), names["response_DN"], save_response, **attrs)
+    run.write(on_detector, names["response_DN"], save_response, area, abundance)
 
 
 def _line_list_loader(
@@ -919,7 +841,6 @@ def _line_list_loader(
     needed_range: u.Quantity,
     *,
     wavelength_range: u.Quantity | None,
-    line_list_file: str | Path | None,
     backend: str,
     transition_boosts: Mapping | None,
     transition_selection: Collection | None,
@@ -929,9 +850,6 @@ def _line_list_loader(
     ``needed_range`` is the range the products use.
     """
     _require_choice("line_list_backend", backend, _LINE_LIST_BACKENDS)
-    if line_list_file is not None and len(run.abundances) != 1:
-        msg = "line_list_file holds the line list of one abundance; pass that one name in abundances"
-        raise ValueError(msg)
     try:
         needed = _validate_wavelength_range(needed_range)
     except ValueError as error:
@@ -945,9 +863,8 @@ def _line_list_loader(
     if bounds[0] > needed[0] or bounds[1] < needed[1]:
         msg = f"line_list_wavelength_range {wavelength_range} does not cover what the products need, {needed_range}"
         raise ValueError(msg)
-    if line_list_file is None:
-        # None for an SG default, set by its area's waveband; else the range in Angstrom, whatever unit it came in.
-        run._shaping["line_list_wavelength_range"] = None if wavelength_range is None else u.Quantity(bounds, u.AA)
+    # None for an SG default, set by its area's waveband; else the range in Angstrom, whatever unit it came in.
+    run._shaping["line_list_wavelength_range"] = None if wavelength_range is None else u.Quantity(bounds, u.AA)
     # Not made a list: select_transitions sorts a set, which a list would freeze in the order of the hash seed.
     transition_selection = transition_selection or []
     # Before a line list is created; checked again where a transition is matched.
@@ -960,23 +877,9 @@ def _line_list_loader(
             raise ValueError(msg)
 
     def load(abundance: str) -> xr.Dataset:
-        if line_list_file is None:
-            line_list = run.cached(
-                load_or_create_line_list,
-                abundance=abundance,
-                wavelength_range=u.Quantity(bounds, u.AA),
-                backend=backend,
-            )
-        else:
-            with _open_dataset_file(Path(line_list_file)) as opened:
-                line_list = opened.load()
-            problem = run.request.mismatch(line_list)
-            if line_list.attrs.get("abundance") not in (None, abundance):
-                problem = f"is of the abundance {line_list.attrs['abundance']}, not {abundance}"
-            if problem:
-                msg = f"the line list {line_list_file} {problem}"
-                raise ValueError(msg)
-            line_list = run.request.select(line_list)
+        line_list = run.cached(
+            load_or_create_line_list, abundance=abundance, wavelength_range=u.Quantity(bounds, u.AA), backend=backend
+        )
         if transition_boosts:
             line_list = boost_transitions(line_list, transition_boosts)
         if transition_selection:
@@ -1003,16 +906,6 @@ def _continuum_loader(run: _Run, backend: str) -> Callable[[str, u.Quantity], xr
         return loaded[key]
 
     return load
-
-
-def _line_list_settings(line_list_file: str | Path | None, line_list_backend: str, minimum_abundance: float) -> dict:
-    """
-    What a product records of its line list: of a given file, its name alone, as no
-    backend or minimum abundance can be claimed for it.
-    """
-    if line_list_file is None:
-        return {"line_list_backend": line_list_backend, "minimum_abundance": minimum_abundance}
-    return {"line_list_file": Path(line_list_file).name}
 
 
 def _or_default(value, default):
@@ -1106,58 +999,22 @@ def _require_ci_files(effective_areas: list[xr.Dataset], instrument_defaults: In
             raise ValueError(msg)
 
 
-def _by_sg_channel(overrides: Mapping | None, name: str, defaults: Mapping[int, object]) -> dict[int, object]:
-    """
-    ``defaults`` with the caller's ``overrides``, keyed by channel in Angstrom or as a
-    wavelength.
-    """
-    values = dict(defaults)
-    for key, value in (overrides or {}).items():
-        channel = round(float(u.Quantity(key, u.AA).value))
-        if channel not in values:
-            msg = f"{name} has the key {key!r}; the SG channels are {', '.join(map(str, values))}"
-            raise ValueError(msg)
-        values[channel] = value
-    return values
-
-
-def _main_lines_by_sg_channel(
-    overrides: Mapping | None, instrument_defaults: InstrumentDefaults
-) -> dict[int, list[str]]:
+def _main_lines_by_sg_channel(instrument_defaults: InstrumentDefaults) -> dict[int, list[str]]:
     main_lines = {}
-    for channel, lines in _by_sg_channel(
-        overrides, "main_lines_by_channel", _required(instrument_defaults, "main_lines_by_channel_SG")
-    ).items():
+    for channel, lines in _required(instrument_defaults, "main_lines_by_channel_SG").items():
         # One name alone is one line, not its characters.
         main_lines[channel] = [lines] if isinstance(lines, str) else list(lines)
         tags = [_line_tag(line) for line in main_lines[channel]]
         if directory := next((line for line, tag in zip(main_lines[channel], tags, strict=True) if "/" in tag), None):
-            msg = f"main_lines_by_channel: the main line {directory!r} of channel {channel} would make a directory"
+            msg = f"main_lines_by_channel_SG: the main line {directory!r} of channel {channel} would make a directory"
             raise ValueError(msg)
         if len(set(tags)) != len(tags):
             msg = (
-                f"main_lines_by_channel: two of the main lines {main_lines[channel]} of channel {channel} differ "
+                f"main_lines_by_channel_SG: two of the main lines {main_lines[channel]} of channel {channel} differ "
                 "by spaces alone and would get one file name"
             )
             raise ValueError(msg)
     return main_lines
-
-
-def _instrumental_fwhm_by_sg_channel(
-    overrides: Mapping | None, instrument_defaults: InstrumentDefaults
-) -> dict[int, u.Quantity]:
-    widths = {}
-    fwhm = _required(instrument_defaults, "instrumental_fwhm_SG")
-    defaults = dict(zip(fwhm.channel.values.tolist(), fwhm.data, strict=True))
-    for channel, width in _by_sg_channel(overrides, "instrumental_fwhm_by_channel", defaults).items():
-        widths[channel] = u.Quantity(width)
-        if not widths[channel].isscalar or not widths[channel].unit.is_equivalent(u.AA):
-            msg = (
-                f"instrumental_fwhm_by_channel: the FWHM of channel {channel} must be one wavelength, such as "
-                f"0.04 * u.AA, got {width!r}"
-            )
-            raise ValueError(msg)
-    return widths
 
 
 def _sg_waveband(channel: int, instrument_defaults: InstrumentDefaults) -> u.Quantity:

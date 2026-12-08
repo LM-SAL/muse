@@ -1,6 +1,5 @@
 import matplotlib.pyplot as plt
 import numpy as np
-import pytest
 import xarray as xr
 
 import astropy.constants as const
@@ -18,9 +17,6 @@ from muse.tests.helpers import (
     figure_test,
 )
 from muse.variables import DEFAULTS_MUSE
-
-pytest.importorskip("numexpr")
-pytest.importorskip("periodictable")
 
 SPEED_OF_LIGHT = const.c.to_value(u.km / u.s)
 COLORS = ("tab:blue", "tab:green", "tab:red")

@@ -1,3 +1,1 @@
-``read_response`` and ``save_response`` require a ``line`` or ``channel`` dimension, ``line_wavelength``, and units on ``logT``, ``doppler_velocity`` and the wavelengths.
-``read_responses`` combines line-resolved files. Open a channel-summed file with ``read_response``.
-Before upgrading, convert older files with ``read_response`` and ``save_response`` in muse 0.3. The ``migrate_response`` function has been removed.
+``read_response`` and ``save_response`` require a ``line`` or ``channel`` dimension, ``line_wavelength``, and units on ``logT``, ``doppler_velocity`` and the wavelengths. ``migrate_response`` is removed: before upgrading, convert older files with ``read_response`` and ``save_response`` in muse 0.3.

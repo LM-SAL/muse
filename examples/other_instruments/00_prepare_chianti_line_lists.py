@@ -22,7 +22,7 @@ from muse.data import save_example_dataset
 from muse.instrument import create_chianti_line_list
 
 ##############################################################################
-# First we will do some setup for the CHIANTI line list generation.
+# The abundance, temperatures and pressure of the line lists.
 
 if not os.environ.get("XUVTOP"):
     msg = "XUVTOP is not set. Run `export XUVTOP=/path/to/CHIANTI_11.0.2_database` first."

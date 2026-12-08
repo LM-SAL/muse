@@ -269,10 +269,6 @@ def test_a_saved_spectral_response_maps_to_an_imager_as_the_one_in_memory(tmp_pa
 
 
 def test_sg_mapping_one_slit_at_a_time_is_the_interpolation_of_all_slits_at_once():
-    """
-    A response in memory is interpolated one slit at a time and a chunked one in one
-    lazy call: both give the same detector response.
-    """
     response = _spectral_response(contaminants=True)
     kwargs = {
         "number_of_slits": 3,

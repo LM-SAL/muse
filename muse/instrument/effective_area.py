@@ -89,9 +89,7 @@ def create_effective_area(
     Raises
     ------
     ValueError
-        If ``wavelength`` is not increasing, ``channel`` or a detector value is not a
-        scalar, a component is named ``effective_area``, or ``area`` or a component does not
-        have one value per wavelength.
+        If a detector value is not a scalar, or a component is named ``effective_area``.
     """
     call_inputs = dict(locals())
     wavelengths = np.asarray(wavelength.to_value(u.AA), dtype=float).reshape(-1)
@@ -263,14 +261,6 @@ def save_effective_area(effective_area: xr.Dataset, effective_area_file: str | P
         coordinate ``channel``.
     effective_area_file : `str` or `pathlib.Path`
         As for `muse.instrument.save_response`.
-
-    Raises
-    ------
-    ValueError
-        If the dataset does not have that layout, or the destination exists or has an
-        unknown suffix.
-    FileExistsError
-        If another save publishes the destination first.
     """
     validated = _validate_effective_area(effective_area, "effective_area").drop_encoding()
     destination = _check_destination(effective_area_file, what="effective area", argument="effective_area_file")
