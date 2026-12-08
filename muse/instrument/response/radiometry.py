@@ -83,6 +83,20 @@ def _calibration(
     return None
 
 
+def _stated(dataset: xr.Dataset, given: dict[str, u.Quantity | None], used: dict[str, xr.DataArray | None]) -> dict:
+    """
+    The ``gain`` and ``pair_energy`` coordinates of ``dataset`` that a conversion was
+    ``given`` another value for, holding the value it ``used``: the next conversion
+    reads them.
+    """
+    stated = {}
+    for name, unit in (("gain", u.electron / u.DN), ("pair_energy", u.eV / u.electron)):
+        if given[name] is not None and used[name] is not None and name in dataset.coords:
+            along = used[name].broadcast_like(dataset[name])
+            stated[name] = xr.Variable(along.dims, along.values.copy(), {"units": str(unit)})
+    return stated
+
+
 def _chain_conversion(
     old_unit: u.UnitBase,
     new_unit: u.UnitBase,
@@ -171,7 +185,8 @@ def transform_response_units(
     gain, pair_energy : `astropy.units.Quantity`, optional
         Camera gain, convertible to electron/DN, and mean energy that frees one
         electron-hole pair in silicon. If `None`, the coordinate of that name of
-        ``response``, else the channel's value from ``instrument_defaults``.
+        ``response``, else the channel's value from ``instrument_defaults``. A value
+        given here and read replaces that coordinate in the result.
     instrument_defaults : `~muse.variables_schema.InstrumentDefaults`, optional
         The pixel sizes and calibrations to fall back on, by default
         `~muse.variables.DEFAULTS_MUSE`.
@@ -192,7 +207,7 @@ def transform_response_units(
     )
     old_unit = require_unit(response, variable, f"response.{variable}")
     new_unit = u.Unit(new_units)
-    photon_steps, electron_steps, _ = _chain_steps(old_unit, new_unit)
+    photon_steps, electron_steps, dn_steps = _chain_steps(old_unit, new_unit)
     if on_detector and "detector_x_pixel" not in response[variable].dims and (photon_steps or electron_steps):
         msg = (
             "response.detector_response has no detector_x_pixel dimension, so it is an imager's, integrated over "
@@ -208,6 +223,11 @@ def transform_response_units(
 
     gain_on = _calibration(response, "gain", gain, u.electron / u.DN, wavelength, "response")
     pair_energy_on = _calibration(response, "pair_energy", pair_energy, u.eV / u.electron, wavelength, "response")
+    stated = _stated(
+        response,
+        {"gain": gain, "pair_energy": pair_energy},
+        {"gain": gain_on if dn_steps else None, "pair_energy": pair_energy_on if electron_steps else None},
+    )
     if gain_on is None or pair_energy_on is None:
         if channel is None:
             msg = "channel is required unless both gain and pair_energy are given"
@@ -243,7 +263,7 @@ def transform_response_units(
     converted = (response[variable] * xr.DataArray(factor.value * residual, dims=dims)).assign_attrs(
         {**response[variable].attrs, "units": str(new_unit)}
     )
-    result = response.assign({variable: converted})
+    result = response.assign({variable: converted}).assign_coords(stated)
     add_history(result, locals(), transform_response_units)
     return result
 
@@ -290,7 +310,8 @@ def transform_flux_units(
         ``wavelength`` coordinate. If `None`, the coordinate of that name of ``spectrum``,
         else each line's channel value from ``instrument_defaults``. ``gain`` is read only
         for a conversion to or from DN, ``pair_energy`` only for one between photons and
-        electrons or DN.
+        electrons or DN. A value given here and read replaces that coordinate in the
+        result.
     instrument_defaults : `~muse.variables_schema.InstrumentDefaults`, optional
         The calibrations to fall back on, by default `~muse.variables.DEFAULTS_MUSE`.
 
@@ -338,6 +359,9 @@ def transform_flux_units(
         if electron_steps
         else None
     )
+    stated = _stated(
+        spectrum, {"gain": gain, "pair_energy": pair_energy}, {"gain": gain_on, "pair_energy": pair_energy_on}
+    )
     needs_gain, needs_pair_energy = bool(dn_steps) and gain_on is None, bool(electron_steps) and pair_energy_on is None
     if needs_gain or needs_pair_energy:
         if "channel" not in spectrum.coords:
@@ -376,6 +400,6 @@ def transform_flux_units(
     flux = (spectrum.flux * xr.DataArray(factor.value * residual, dims=dims)).assign_attrs(
         {**spectrum.flux.attrs, "units": str(new_unit)}
     )
-    result = spectrum.assign(flux=flux)
+    result = spectrum.assign(flux=flux).assign_coords(stated)
     add_history(result, locals(), transform_flux_units)
     return result
