@@ -427,11 +427,23 @@ def test_read_responses_rejects_misaligned_grids(tmp_path) -> None:
     # logT/doppler_velocity grids (when no target grid is given) instead of silently
     # outer-joining them with NaN fill.
     _write(fake_response_file_contents(), tmp_path / "a.nc", "nc")
-    shifted = fake_response_file_contents()
+    shifted = _line_file("Fe XV 284.163", 284.163, 284)
     _write(shifted.assign_coords(doppler_velocity=shifted.doppler_velocity + 5.0), tmp_path / "b.nc", "nc")
 
     with pytest.raises(ValueError, match=r"align|exact"):
         read_responses([tmp_path / "a.nc", tmp_path / "b.nc"])
+
+
+def test_read_responses_refuses_a_line_of_a_channel_that_two_files_hold(tmp_path) -> None:
+    # the continuum components have one name in every channel, so a line is told by its channel too
+    paths = [
+        _write(_line_file("free-free", np.nan, channel), tmp_path / name, "nc")
+        for name, channel in (("a.nc", 171), ("b.nc", 284), ("c.nc", 171))
+    ]
+
+    assert read_responses(paths[:2]).channel.values.tolist() == [171, 284]
+    with pytest.raises(ValueError, match=r"a\.nc and .*c\.nc both hold the line 'free-free' of channel 171"):
+        read_responses(paths)
 
 
 def test_read_responses_reads_files_of_one_run_and_one_unit(tmp_path) -> None:

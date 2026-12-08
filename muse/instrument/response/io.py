@@ -381,8 +381,9 @@ def read_responses(
     Parameters
     ----------
     response_files : `Sequence` of `str` or `pathlib.Path`
-        Line-resolved response files, in order, each with a ``channel`` coordinate.
-        Open a channel-summed file with `read_response`.
+        Line-resolved response files, in order, each with a ``channel`` coordinate, and
+        each line of a channel in one file alone. Open a channel-summed file with
+        `read_response`.
     logT, doppler_velocity, number_of_slits, logT_method, doppler_velocity_method
         As for `muse.instrument.read_response`.
     chunked : `bool`, optional
@@ -433,6 +434,17 @@ def read_responses(
                     f"the files are of different {what} ({', '.join(sorted(values))}); read those of one kind together"
                 )
                 raise ValueError(msg)
+        read_from = {}
+        for response_file, dataset in zip(response_files, datasets, strict=True):
+            for entry in zip(dataset.line.values.tolist(), dataset.channel.values.tolist(), strict=True):
+                if entry in read_from:
+                    # The sum of the lines of its channel would count it twice.
+                    msg = (
+                        f"{read_from[entry]} and {response_file} both hold the line {entry[0]!r} of channel "
+                        f"{entry[1]:g}; read one of them"
+                    )
+                    raise ValueError(msg)
+                read_from[entry] = response_file
         response = xr.concat(
             datasets,
             dim="line",
