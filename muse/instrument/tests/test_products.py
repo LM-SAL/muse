@@ -541,6 +541,19 @@ def test_resuming_ci_checks_the_physical_wavelength_limits(inputs, tmp_path, mon
         _ci(inputs, tmp_path, line_list_wavelength_range=[149.9998, 192] * u.AA, **options)
 
 
+@pytest.mark.usefixtures("line_list_calls")
+def test_a_resumed_call_refuses_imager_products_of_the_earlier_layout(inputs, tmp_path, monkeypatch):
+    options = {"include_continuum": False, "skip_existing": True}
+    plan = products_module._Run.plan
+    with monkeypatch.context() as earlier:
+        # as when the imager response was one summed entry: the digest held the options of the call alone
+        earlier.setattr(products_module._Run, "plan", lambda run, names_of, _settings_of: plan(run, names_of))
+        _ci(inputs, tmp_path, **options)
+
+    with pytest.raises(ValueError, match="made with other settings"):
+        _ci(inputs, tmp_path, **options)
+
+
 SCALE_OF_ABUNDANCE = {ABUNDANCE: 1.0, OTHER_ABUNDANCE: 5.0}
 
 
