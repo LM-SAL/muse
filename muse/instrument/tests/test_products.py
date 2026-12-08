@@ -470,6 +470,14 @@ def test_boosts_and_selection_reach_the_products(inputs, sg_products, tmp_path):
     xr.testing.assert_allclose(response.detector_response, 2 * _main_response(sg_products))
 
 
+def test_a_set_of_transitions_is_recorded_sorted(inputs, tmp_path):
+    # all six transitions of the test line list: unsorted, a set of six comes out sorted once in 720 hash seeds
+    selection = {("fe_9", 1, 13), ("fe_10", 1, 2), ("fe_10", 1, 4), ("fe_11", 1, 5), ("fe_12", 1, 6), ("fe_8", 1, 3)}
+    written = _sg(inputs, tmp_path, maximum_contaminants=0, transition_selection=selection)
+    recorded = '["fe_10 1-2", "fe_10 1-4", "fe_11 1-5", "fe_12 1-6", "fe_8 1-3", "fe_9 1-13"]'
+    assert read_response(written[1]).attrs["transition_selection"] == recorded
+
+
 @pytest.fixture
 def line_list_calls(inputs, monkeypatch):
     """
