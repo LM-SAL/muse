@@ -180,7 +180,8 @@ def transform_response_units(
     detector : {{"SG", "CI"}}, optional
         Detector whose default calibration to use, case-insensitive, by default ``"SG"``.
     pixel_width, pixel_height : `astropy.units.Quantity`, optional
-        Pixel angular size. If `None`, {pixel_width_sg} by {pixel_height_sg} for SG or
+        Pixel angular size, read only for a conversion from or to per steradian. If
+        `None`, {pixel_width_sg} by {pixel_height_sg} for SG or
         {pixel_width_ci} by {pixel_height_ci} for CI.
     gain, pair_energy : `astropy.units.Quantity`, optional
         Camera gain, convertible to electron/DN, and mean energy that frees one
@@ -218,8 +219,6 @@ def transform_response_units(
 
     defaults = DEFAULTS_MUSE if instrument_defaults is None else instrument_defaults
     suffix = detector.upper()
-    pixel_width = _required(defaults, f"pixel_width_{suffix}") if pixel_width is None else pixel_width
-    pixel_height = _required(defaults, f"pixel_height_{suffix}") if pixel_height is None else pixel_height
 
     gain_on = _calibration(response, "gain", gain, u.electron / u.DN, wavelength, "response")
     pair_energy_on = _calibration(response, "pair_energy", pair_energy, u.eV / u.electron, wavelength, "response")
@@ -248,12 +247,14 @@ def transform_response_units(
     gain = gain_on.values * u.electron / u.DN if gain is None else gain
     pair_energy = pair_energy_on.values * u.eV / u.electron if pair_energy is None else pair_energy
 
-    solid_angle = (pixel_width * pixel_height).to(u.sr)
-    pixel_steps = _unit_power(new_unit, u.sr) - _unit_power(old_unit, u.sr)
-    chain, dims = _chain_conversion(
+    factor, dims = _chain_conversion(
         old_unit, new_unit, response[variable], f"response.{variable}", wavelength, pair_energy_on, gain_on
     )
-    factor = solid_angle**pixel_steps * chain
+    if pixel_steps := _unit_power(new_unit, u.sr) - _unit_power(old_unit, u.sr):
+        # Read only for this step: add_history records them, and the response may state another imager's pixel.
+        pixel_width = _required(defaults, f"pixel_width_{suffix}") if pixel_width is None else pixel_width
+        pixel_height = _required(defaults, f"pixel_height_{suffix}") if pixel_height is None else pixel_height
+        factor = (pixel_width * pixel_height).to(u.sr) ** pixel_steps * factor
     try:
         residual = (1.0 * old_unit * factor.unit).to_value(new_unit)
     except u.UnitConversionError as exc:

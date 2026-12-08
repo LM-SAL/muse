@@ -220,10 +220,13 @@ def test_transform_response_units_converts_a_response_on_the_detector_at_each_pi
             "gain": ("line", [5.0, 20.0], {"units": "electron / DN"}),
             "pair_energy": ("line", [3.65, 7.3], {"units": "eV / electron"}),
         },
+        attrs={"pixel_width": "0.6 arcsec"},
     )
 
     # without a channel: the calibration is the response's own, line by line
-    out = transform_response_units(response, "1e-27 cm5 DN / s")
+    out = transform_response_units(response, "1e-27 cm5 DN / s", detector="CI")
+    # no step to a pixel is taken, so the pixel the response states is not replaced by a default
+    assert out.attrs["pixel_width"] == "0.6 arcsec"
 
     per_line = np.array([3.65 * 5.0, 7.3 * 20.0])[:, None, None]
     expected = _electrons_per_photon(np.transpose(wavelength), 1.0) / per_line
