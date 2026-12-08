@@ -225,14 +225,7 @@ def generate_sg_responses(
                 (tag, kind): (f"sg_{channel}_{tag}_{kind}", "") for tag in tags for kind in ("waveband", "detector")
             }
 
-        def settings_of(area: xr.Dataset) -> dict:
-            channel = _channel(area)
-            return {
-                "main_lines": main_lines_by_sg_channel[channel],
-                "instrumental_fwhm": instrumental_fwhm_by_sg_channel[channel],
-            }
-
-        for abundance, tasks in run.plan(names_of, settings_of).items():
+        for abundance, tasks in run.plan(names_of).items():
             line_list = load_line_list(abundance) if tasks else None
             for area, plasma_point, names in tasks:
                 _write_sg_products(
@@ -598,8 +591,8 @@ class _Run:
 
         ``names_of(area)`` maps a key of the caller's choice to the ``(prefix, units
         tag)`` of each product; ``settings_of(area)`` gives what else shapes them, such
-        as the channel's main lines. A name is a product's path below the output
-        directory, without suffix.
+        as what an imager response holds along ``line``. A name is a product's path
+        below the output directory, without suffix.
         """
         tasks = {
             abundance: [
@@ -650,7 +643,7 @@ class _Run:
             if metadata.get("settings_digest") != self._settings_digests[name]:
                 msg = (
                     f"the product {kept} was made with other settings than this call's, such as another grid, "
-                    "effective area, main line or line list: use another output directory"
+                    "effective area or line list: use another output directory"
                 )
                 raise ValueError(msg)
             self._done[name] = kept
