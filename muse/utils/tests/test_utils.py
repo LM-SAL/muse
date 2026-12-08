@@ -52,7 +52,8 @@ def _record(ds, gain=2.0, shift=None, *, flag=True, weights=None, label="muse"):
 
 
 def test_add_history_records_the_call_with_its_time_and_version() -> None:
-    ds = xr.Dataset({"a": ("x", [1, 2, 3])})
+    # b before a: the entry sorts the names
+    ds = xr.Dataset({"b": ("x", [1, 2, 3]), "a": ("x", [1, 2, 3])})
 
     def demo(ds, n=2):
         add_history(ds, locals(), demo)
@@ -61,7 +62,7 @@ def test_add_history_records_the_call_with_its_time_and_version() -> None:
     demo(ds, n=5)
     (entry,) = ds.attrs["history"]
     assert STAMP.search(entry).groups() == (ds.attrs["date_created"], version)
-    assert _calls(ds) == ["demo(ds=<Dataset of a>, n=5)"]
+    assert _calls(ds) == ["demo(ds=<Dataset of a, b>, n=5)"]
     assert ds.attrs["muse_version"] == version
 
 
@@ -106,8 +107,9 @@ def test_a_reader_adds_its_entry_but_keeps_the_provenance_of_the_file() -> None:
 
 
 def test_add_history_stores_serializable_keyword_inputs(caplog) -> None:
-    ds = _record(xr.Dataset({"a": ("x", [1, 2, 3])}), weights=np.ones(20))
+    ds = _record(xr.Dataset({"a": ("x", [1, 2, 3])}), shift=xr.Dataset({"a": ("x", [1, 2])}), weights=np.ones(20))
     assert "ds" not in ds.attrs  # Keyword inputs with defaults are stored, the required positional `ds` is not
+    assert "shift" not in ds.attrs  # nor a Dataset, whose variables are in no fixed order
     assert ds.attrs["gain"] == 2.0
     assert ds.attrs["label"] == "muse"
     assert "weights" not in ds.attrs  # Large array dropped, not serializable as an attr

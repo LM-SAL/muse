@@ -258,7 +258,8 @@ def _entry_value(value: object) -> str:
     if isinstance(value, xr.DataArray) and _loaded(value) and isinstance(value.data, u.Quantity):
         value = value.data  # a Quantity in a DataArray, such as a field of InstrumentDefaults
     if isinstance(value, xr.Dataset):
-        return f"<Dataset of {', '.join(map(str, value.data_vars))}>" if value.data_vars else "<Dataset>"
+        # sorted: a zarr store lists its variables in no fixed order
+        return f"<Dataset of {', '.join(sorted(map(str, value.data_vars)))}>" if value.data_vars else "<Dataset>"
     if isinstance(value, u.Quantity):
         return str(value) if value.isscalar else _array_summary(value.value, f" {value.unit}")
     if isinstance(value, xr.DataArray):
@@ -296,7 +297,8 @@ def _attr_safe(value: object) -> str | int | float | list | None:
     ``"<value> <unit>"``, a ``bool`` an ``int``, an array of up to 8 elements a list and
     a mapping one text of ``key=value`` pairs, written as in the history entry.
     """
-    if isinstance(value, Mapping):
+    # A Dataset is a mapping too, of variables in no fixed order: skipped, as a DataArray is.
+    if isinstance(value, Mapping) and not isinstance(value, xr.Dataset):
         texts = (
             " ".join(map(_entry_value, item)) if isinstance(item, tuple) else _entry_value(item)
             for item in value.values()
