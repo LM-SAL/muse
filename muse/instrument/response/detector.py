@@ -267,7 +267,7 @@ def map_response_to_sg_detector(
 
 
 @u.quantity_input(channel=u.AA)
-def map_response_to_ci_detector(response: xr.Dataset, *, channel: u.Quantity) -> xr.Dataset:
+def map_response_to_ci_detector(response: xr.Dataset, *, channel: u.Quantity, sum_bins: bool = True) -> xr.Dataset:
     """
     Integrate one wavelength-space response over an imaging band.
 
@@ -281,13 +281,19 @@ def map_response_to_ci_detector(response: xr.Dataset, *, channel: u.Quantity) ->
         used.
     channel : `astropy.units.Quantity`
         Nominal channel wavelength recorded in the output coordinates.
+    sum_bins : `bool`, optional
+        By default `True`. `False` keeps the bins apart, each times its width: the
+        response of the imager at each wavelength it collects, as that of a spectrograph
+        is at each pixel of its detector, for what depends on the wavelength of a photon.
+        It needs ``wavelength_bounds``.
 
     Returns
     -------
     `xarray.Dataset`
         ``detector_response``, ``response.spectral_response`` integrated over
         wavelength, with ``channel`` and ``detector_wavelength`` coordinates along
-        ``line``.
+        ``line``. With ``sum_bins=False``, ``detector_response`` keeps
+        ``wavelength_bin`` and ``detector_wavelength`` is the center of each bin.
     """
     response_unit, wavelength_grid, line_wavelength = _validate_spectral_response(
         response, accepted_units=_ACCEPTED_CI_RESPONSE_UNITS
@@ -305,7 +311,12 @@ def map_response_to_ci_detector(response: xr.Dataset, *, channel: u.Quantity) ->
             response.assign_coords(wavelength_bounds=bounds), "wavelength_bounds", u.AA, "response.wavelength_bounds"
         )
         width = bounds.isel(bound=1) - bounds.isel(bound=0)
-        mapped = (spectral_response * width).sum("wavelength_bin")
+        mapped = spectral_response * width
+        if sum_bins:
+            mapped = mapped.sum("wavelength_bin")
+    elif not sum_bins:
+        msg = "sum_bins=False needs response.wavelength_bounds, which give each bin its width"
+        raise ValueError(msg)
     else:
         if wavelength_grid.size < 2:
             msg = "response.wavelength_grid must contain at least two points for integration without wavelength_bounds"
@@ -313,15 +324,16 @@ def map_response_to_ci_detector(response: xr.Dataset, *, channel: u.Quantity) ->
         mapped = spectral_response.integrate("wavelength_grid")
     mapped.attrs = {**response.spectral_response.attrs, "units": str(response_unit * u.AA)}
 
+    if sum_bins:
+        detector_wavelength = ("line", np.full(response.sizes["line"], channel_value, dtype=float))
+    else:
+        mapped = mapped.drop_vars("wavelength_grid")
+        detector_wavelength = ("wavelength_bin", np.asarray(wavelength_grid))
     result = response.drop_dims("wavelength_bin")
     result = result.assign(detector_response=mapped).assign_coords(
         line_wavelength=("line", line_wavelength, {"units": str(u.AA)}),
         channel=("line", np.full(response.sizes["line"], channel_value), {"units": str(u.AA)}),
-        detector_wavelength=(
-            "line",
-            np.full(response.sizes["line"], channel_value, dtype=float),
-            {"units": str(u.AA)},
-        ),
+        detector_wavelength=(*detector_wavelength, {"units": str(u.AA)}),
     )
     add_history(result, locals(), map_response_to_ci_detector)
     return result
