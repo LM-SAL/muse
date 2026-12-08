@@ -33,23 +33,10 @@ dependencies = [
   "numpy>=2.5.0",
   "periodictable>=2.1.0",
   "scipy>=1.18.0",
-<<<<<<<
   "threadpoolctl>=3.1",
   "xarray>=2026.7.0",
   "zarr>=3.3.0",
 ]
-=======
-
-[project.optional-dependencies]
-tests = [
-  "pytest>=8.3.0",
-  "pytest-doctestplus>=1.7.1",
-  "pytest-cov>=5.0.0",
-  "pytest-xdist>=3.6.1",
-]
-docs = [
-  "sphinx",
->>>>>>>
 optional-dependencies.all = ["muse[aia,chianti,fiasco,torch]"]
 optional-dependencies.aia = ["aiapy>=0.12.0"]
 optional-dependencies.chianti = [
@@ -85,7 +72,7 @@ optional-dependencies.docs = [
 optional-dependencies.tests = [
   "muse[all]",
   "matplotlib>=3.11.0",
-  "pytest-doctestplus>=1.7.0",
+  "pytest-doctestplus>=1.7.1",
   "pytest-loguru>=0.4.1",
   "pytest-mpl>=0.19.0",
   "pytest-remotedata>=0.4.2",
@@ -156,12 +143,5 @@ type = [
   { directory = "feature", name = "New Features", showcontent = true },
   { directory = "bugfix", name = "Bug Fixes", showcontent = true },
   { directory = "doc", name = "Documentation", showcontent = true },
-<<<<<<<
   { directory = "trivial", name = "Internal Changes", showcontent = true },
 ]
-=======
-  [[tool.towncrier.type]]
-  directory = "trivial"
-  name = "Internal Changes"
-  showcontent = true
->>>>>>>
