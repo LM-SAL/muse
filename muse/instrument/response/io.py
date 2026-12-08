@@ -241,15 +241,28 @@ def read_response(
         response = response.isel(slit=slice(number_of_slits)).assign_coords(slit=np.arange(number_of_slits))
 
     # Per line, so transform_flux_units converts with the detector this response was made for.
-    dim = "channel" if "channel" in response.dims else "line"
+    response = _calibration_coordinates(response, "channel" if "channel" in response.dims else "line")
+    add_history(response, locals(), read_response, reading=True)
+    return response
+
+
+def _calibration_coordinates(response: xr.Dataset, dim: str) -> xr.Dataset:
+    """
+    ``response`` with the ``gain`` and ``pair_energy`` its attributes state as
+    coordinates along ``dim``, which the unit conversions read; as scalar coordinates
+    where ``response`` has no ``dim``.
+
+    They are assigned in place: a copy would not close the file ``response`` was read from.
+    """
+    along = (dim,) if dim in response.dims else ()
     for name, unit in (("gain", u.electron / u.DN), ("pair_energy", u.eV / u.electron)):
         if name in response.coords:
-            response = response.assign_coords({name: coord_as_unit(response, name, unit, f"{name} coordinate")})
+            response.coords[name] = coord_as_unit(response, name, unit, f"{name} coordinate")
         elif name in response.attrs:
-            values = np.broadcast_to(u.Quantity(response.attrs[name]).to_value(unit), response.sizes[dim])
-            response = response.assign_coords({name: (dim, values, {"units": str(unit)})})
-
-    add_history(response, locals(), read_response, reading=True)
+            values = np.broadcast_to(
+                u.Quantity(response.attrs[name]).to_value(unit), [response.sizes[d] for d in along]
+            )
+            response.coords[name] = (along, values, {"units": str(unit)})
     return response
 
 
@@ -514,8 +527,11 @@ def read_spectral_response(response_file: str | Path) -> xr.Dataset:
     Returns
     -------
     `xarray.Dataset`
-        The response, with ``wavelength_bounds`` as a coordinate. Its arrays are read on
-        demand, so the file stays open: ``.load()`` them, or ``.close()`` it when done.
+        The response, with ``wavelength_bounds`` as a coordinate, and ``gain`` and
+        ``pair_energy`` coordinates along ``line`` when the file states them, so that
+        `muse.instrument.transform_response_units` converts it with the detector it was
+        made for. Its arrays are read on demand, so the file stays open: ``.load()`` them,
+        or ``.close()`` it when done.
 
     Raises
     ------
@@ -527,4 +543,6 @@ def read_spectral_response(response_file: str | Path) -> xr.Dataset:
     if "spectral_response" not in response:
         msg = f"{response_file} does not contain spectral_response"
         raise ValueError(msg)
+    response = _calibration_coordinates(response, "line")
+    add_history(response, locals(), read_spectral_response, reading=True)
     return response
