@@ -429,9 +429,12 @@ def generate_ci_responses(
     Generate the imager responses of a set of effective-area files.
 
     The files are of the MUSE context imager (CI) or another imager. Per file, abundance
-    and plasma point there are three products: waveband cubes in photons and in DN, holding
-    the brightest lines summed and the continuum components on bins of constant velocity
-    width, and the imager response in DN, the DN cube summed over wavelength and its parts.
+    and plasma point there are two products: the waveband cube in photons, holding the
+    brightest lines summed and the continuum components on bins of constant velocity width,
+    and the imager response in DN, the cube converted to DN and integrated over its bins.
+    The cube in DN is one call away, ``transform_response_units(cube, "1e-27 cm5 DN /
+    (Angstrom s)", detector="CI")`` on the cube as `muse.instrument.read_spectral_response`
+    reads it, with the gain and pair energy it was made with.
 
     Each product is named
     ``<abundance>/response_ci_<channel>[_waveband]_<label>_<plasma>[_DN].zarr.zip``, with
@@ -478,12 +481,15 @@ def generate_ci_responses(
     -------
     `list` of `pathlib.Path`
         The products, made or kept. A cube holds ``spectral_response(line, doppler_velocity,
-        logT, pressure or logD, wavelength_bin)`` in 1e-27 cm5 ph / (Angstrom s), or DN in
-        place of ph, and the imager response ``detector_response(line, doppler_velocity, logT,
-        pressure or logD)`` in 1e-27 cm5 DN / s, each with the
-        ``effective_area(wavelength)`` it was made with. Along ``line`` a cube holds
-        ``"<channel> lines"`` and ``"<channel> continuum <component>"``; an imager response
-        holds one entry, ``"<channel> lines"`` or ``"<channel> lines + continuum"``.
+        logT, pressure or logD, wavelength_bin)`` in 1e-27 cm5 ph / (Angstrom s), and the
+        imager response ``detector_response(line, doppler_velocity, logT, pressure or logD)``
+        in 1e-27 cm5 DN / s, each with the ``effective_area(wavelength)`` it was made with.
+        Along ``line`` both hold ``"<channel> lines"`` and, with the continuum,
+        ``"<channel> continuum <component>"``, so that the lines and each continuum component
+        can be told apart. For the whole band, synthesize every entry and add them with
+        `muse.synthesis.sum_lines_per_channel`: a response summed over ``line`` has lost the
+        ``line_wavelength`` the synthesis asks for. With the continuum the synthesis of an
+        imager is of four entries, four times the size of that of one.
 
     Raises
     ------
@@ -536,11 +542,15 @@ def generate_ci_responses(
         def names_of(area: xr.Dataset) -> dict:
             return {
                 "waveband": (f"ci_{_channel(area)}_waveband", ""),
-                "waveband_DN": (f"ci_{_channel(area)}_waveband", "_DN"),
-                "summed_DN": (f"ci_{_channel(area)}", "_DN"),
+                "response_DN": (f"ci_{_channel(area)}", "_DN"),
             }
 
-        for abundance, tasks in run.plan(names_of).items():
+        def settings_of(_area: xr.Dataset) -> dict:
+            # What a product holds along line: one made when the imager response was a single
+            # summed entry is not kept as this call's.
+            return {"imager_response_entries": "the lines and each continuum component"}
+
+        for abundance, tasks in run.plan(names_of, settings_of).items():
             line_list = load_line_list(abundance) if tasks else None
             for area, plasma_point, names in tasks:
                 continuum = None
@@ -857,13 +867,12 @@ def _write_ci_products(
     instrument_defaults: InstrumentDefaults,
 ) -> None:
     """
-    The waveband cubes and the imager response of one channel at one plasma point.
+    The waveband cube and the imager response of one channel at one plasma point.
     """
     channel = _channel(area) * u.AA
     curve = _curve(area)
     edges = create_log_wavelength_edges(curve.wavelength.values[[0, -1]] * u.AA, bin_fractional_width)
     ranked = rank_line_list(line_list, area).isel(transition=slice(maximum_lines))
-    line_label = f"{_channel(area)} lines"
     cube = create_spectral_response(
         ranked,
         main_lines=None,
@@ -871,7 +880,9 @@ def _write_ci_products(
         doppler_velocity=doppler_velocity,
         effective_area=area,  # the Dataset, so that the products inherit its history
         wavelength_edges=edges,
-    ).assign_coords(line=[line_label], line_wavelength=("line", [float(ranked.wavelength[0])], _ANGSTROM))
+    ).assign_coords(
+        line=[f"{_channel(area)} lines"], line_wavelength=("line", [float(ranked.wavelength[0])], _ANGSTROM)
+    )
     cube.attrs["number_of_lines"] = ranked.sizes["transition"]
     if continuum is not None:
         # Without its history: the lines already bring it into the cube.
@@ -892,17 +903,15 @@ def _write_ci_products(
         ).assign_attrs(versions)
         # The attributes are the lines'; the calls that made the continuum join the history here.
         _inherit_history(cube, folded)
-        line_label += " + continuum"
 
     detector_kwargs = _detector_kwargs(area, "CI", instrument_defaults)
     photons = transform_response_units(cube, _PHOTON_UNITS, channel=channel, detector="CI", **detector_kwargs)
-    in_dn = transform_response_units(cube, _DN_UNITS, channel=channel, detector="CI", **detector_kwargs)
     attrs = {"abundance": abundance, "effective_area_file": area.attrs["effective_area_file"]}
-    for name, converted in (("waveband", photons), ("waveband_DN", in_dn)):
-        run.write(converted.assign(effective_area=curve), names[name], save_spectral_response, **attrs)
-    # In DN alone: a sum in photons has lost the wavelengths its DN depend on.
-    summed = _sum_lines(map_response_to_ci_detector(in_dn, channel=channel), line_label)
-    run.write(summed.assign(effective_area=curve), names["summed_DN"], save_response, **attrs)
+    run.write(photons.assign(effective_area=curve), names["waveband"], save_spectral_response, **attrs)
+    # In DN alone: an integral in photons has lost the wavelengths its DN depend on.
+    in_dn = transform_response_units(photons, _DN_UNITS, channel=channel, detector="CI", **detector_kwargs)
+    on_detector = map_response_to_ci_detector(in_dn, channel=channel)
+    run.write(on_detector.assign(effective_area=curve), names["response_DN"], save_response, **attrs)
 
 
 def _line_list_loader(
@@ -1172,20 +1181,3 @@ def _sg_waveband_grid(
     step = step.to_value(u.AA)
     # By the number of steps: np.arange up to the upper end gains or loses a sample to round-off.
     return (lower + step * np.arange(round((upper - lower) / step) + 1)) * u.AA
-
-
-def _sum_lines(response: xr.Dataset, name: str) -> xr.Dataset:
-    """
-    One imager response: every ``line`` of ``response`` summed and called ``name``.
-    """
-    summed = response.detector_response.sum("line", keep_attrs=True).expand_dims(line=[name])
-    first = response.isel(line=0)
-    return (
-        response.drop_dims("line")
-        .assign(detector_response=summed)
-        .assign_coords(
-            line_wavelength=("line", [float(first.line_wavelength)], _ANGSTROM),
-            channel=("line", [float(first.channel)], _ANGSTROM),
-            detector_wavelength=("line", [float(first.detector_wavelength)], _ANGSTROM),
-        )
-    )
