@@ -244,6 +244,26 @@ def test_ci_mapping_sums_the_bins_when_the_response_carries_bounds(edges):
     assert u.Unit(mapped.detector_response.attrs["units"]) == u.Unit(response.spectral_response.attrs["units"]) * u.AA
 
 
+def test_ci_mapping_keeps_the_bins_apart_each_times_its_width():
+    bounds = xr.DataArray(
+        [[189.5, 190.5], [190.5, 191.5], [191.5, 196.5]], dims=("wavelength_bin", "bound"), attrs={"units": "Angstrom"}
+    )
+    response = _ci_spectral_response().assign_coords(wavelength_bounds=bounds)
+
+    bins = map_response_to_ci_detector(response, channel=195 * u.AA, sum_bins=False)
+
+    # 1, 2 and 4 per Angstrom on bins 1, 1 and 5 Angstrom wide, which the band sums
+    assert bins.detector_response.dims == ("line", "logT", "doppler_velocity", "wavelength_bin")
+    assert bins.detector_response.values.ravel().tolist() == [1.0, 2.0, 20.0]
+    assert u.Unit(bins.detector_response.attrs["units"]) == u.Unit("1e-27 cm5 ph / s")
+    assert bins.detector_wavelength.dims == ("wavelength_bin",)
+    assert bins.detector_wavelength.values.tolist() == [190.0, 191.0, 194.0]
+    assert bins.channel.values.tolist() == [195.0]
+    assert map_response_to_ci_detector(response, channel=195 * u.AA).detector_response.item() == 23.0
+    with pytest.raises(ValueError, match="sum_bins=False needs"):
+        map_response_to_ci_detector(_ci_spectral_response(), channel=195 * u.AA, sum_bins=False)
+
+
 def test_a_saved_spectral_response_maps_to_an_imager_as_the_one_in_memory(tmp_path):
     """
     A netCDF file keeps the units of the bin bounds on the grid alone: the bounds read
