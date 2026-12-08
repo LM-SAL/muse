@@ -2,6 +2,7 @@
 The response products of a set of effective-area files: named, generated and written.
 """
 
+import re
 import hashlib
 from numbers import Integral
 from pathlib import Path
@@ -50,7 +51,7 @@ from muse.utils.utils import _inherit_history, _instrument_defaults_label, _writ
 from muse.variables import DEFAULTS_MUSE
 from muse.variables_schema import InstrumentDefaults, _required
 
-__all__ = ["generate_ci_responses", "generate_sg_continuum_responses", "generate_sg_responses"]
+__all__ = ["ci_waveband_file", "generate_ci_responses", "generate_sg_continuum_responses", "generate_sg_responses"]
 
 _PHOTON_UNITS = "1e-27 cm5 ph / (Angstrom s)"
 _DN_UNITS = "1e-27 cm5 DN / (Angstrom s)"
@@ -390,7 +391,7 @@ def generate_ci_responses(
     Each product is named
     ``<abundance>/response_ci_<channel>[_waveband]_<label>_<plasma>[_DN].zarr.zip``, with
     ``_waveband`` marking a cube and ``_DN`` a product in DN; the rest is as in
-    `generate_sg_responses`.
+    `generate_sg_responses`. `ci_waveband_file` names the cube of an imager response.
 
     Parameters
     ----------
@@ -515,6 +516,37 @@ def generate_ci_responses(
                     instrument_defaults=instrument_defaults,
                 )
         return run.products()
+
+
+def ci_waveband_file(response_file: str | Path) -> Path:
+    """
+    Name the waveband cube of an imager response of `generate_ci_responses`.
+
+    Parameters
+    ----------
+    response_file : `str` or `pathlib.Path`
+        An imager response in DN, ``response_ci_<channel>_<label>_<plasma>_DN.zarr.zip``.
+
+    Returns
+    -------
+    `pathlib.Path`
+        ``response_ci_<channel>_waveband_<label>_<plasma>.zarr.zip`` in the same
+        directory, whether or not it is there.
+
+    Raises
+    ------
+    ValueError
+        If ``response_file`` is not named as an imager response in DN.
+    """
+    response_file = Path(response_file)
+    match = re.fullmatch(r"(response_ci_\d+)_(.+)_DN\.zarr\.zip", response_file.name)
+    if match is None:
+        msg = (
+            f"{response_file} is not named as an imager response in DN, "
+            "response_ci_<channel>_<label>_<plasma>_DN.zarr.zip"
+        )
+        raise ValueError(msg)
+    return response_file.with_name(f"{match[1]}_waveband_{match[2]}.zarr.zip")
 
 
 class _Run:

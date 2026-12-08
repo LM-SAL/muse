@@ -24,6 +24,7 @@ from muse.instrument.response.io import (
     save_spectral_response,
 )
 from muse.instrument.response.products import (
+    ci_waveband_file,
     generate_ci_responses,
     generate_sg_continuum_responses,
     generate_sg_responses,
@@ -38,6 +39,7 @@ from muse.instrument.response.spectral import (
 __all__ = [
     "align_response_and_vdem",
     "boost_transitions",
+    "ci_waveband_file",
     "create_aia_effective_area",
     "create_chianti_continuum",
     "create_chianti_line_list",

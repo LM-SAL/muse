@@ -9,6 +9,7 @@ import astropy.constants as const
 import astropy.units as u
 
 from muse.instrument import (
+    ci_waveband_file,
     create_effective_area,
     create_log_wavelength_edges,
     generate_ci_responses,
@@ -204,6 +205,14 @@ def test_every_ci_product_is_written_once(ci_products):
     ]
     # nothing else in the directory: no cube in DN, no staging file
     assert sorted(path.name for path in ci_products[0].parent.iterdir()) == sorted(path.name for path in ci_products)
+
+
+def test_ci_waveband_file_names_the_cube_the_generator_wrote(ci_products):
+    cube = _only(ci_products, "waveband")
+
+    assert ci_waveband_file(_only(ci_products, "_DN")) == cube
+    with pytest.raises(ValueError, match="not named as an imager response in DN"):
+        ci_waveband_file(cube)
 
 
 def test_main_line_response(sg_products):
