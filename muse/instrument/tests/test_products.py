@@ -639,7 +639,8 @@ def test_a_repeated_abundance_is_taken_once(inputs, sg_products, tmp_path):
         (_sg, {"instrument_defaults": _with_main_lines(MAIN_LINE, "FeIX 171.073")}, "would get one file name"),
         # what goes into a file name: not empty, no slash, which makes a directory, and no underscore in the label
         (_sg, {"effective_area_label": "Al_Zr"}, "effective_area_label is part of a file name"),
-        (_sg, {"abundances": [".."]}, "abundance is part of a file name"),
+        # after a good one: alone, the cache refuses it too, and here the good one would be made first
+        (_sg, {"abundances": [ABUNDANCE, ".."]}, "abundance is part of a file name"),
         (_sg, {"instrument_defaults": _with_main_lines("Fe IX/../171.073")}, "would make a directory"),
         # a line-list range that does not cover the products, and one that is no pair of wavelengths
         (_sg, {"line_list_wavelength_range": [160, 170] * u.AA}, "does not cover what the products need"),
