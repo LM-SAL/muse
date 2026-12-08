@@ -1,0 +1,1 @@
+Added `muse.data.open_example_dataset`, which opens an example dataset, and `muse.data.save_example_dataset`, which writes one in the gallery output directory, where it is used in place of the published copy.
