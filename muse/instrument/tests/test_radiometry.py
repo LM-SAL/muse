@@ -246,6 +246,12 @@ def test_transform_response_units_converts_a_response_on_the_detector_at_each_pi
     # a gain that is not read, as on the way to electrons, replaces nothing
     to_electrons = transform_response_units(response, "1e-27 cm5 electron / s", gain=8 * u.electron / u.DN)
     assert to_electrons.gain.values.tolist() == [5.0, 20.0]
+    # a calibration along a dimension the response lacks cannot be read: the one given replaces it as it was used
+    one_line = response.isel(line=0, drop=True).assign_coords(gain=response.gain, pair_energy=response.pair_energy)
+    given = {"gain": 8 * u.electron / u.DN, "pair_energy": 3.65 * u.eV / u.electron}
+    stated = transform_response_units(one_line, "1e-27 cm5 DN / s", **given)
+    assert stated.gain.dims == stated.pair_energy.dims == ()
+    np.testing.assert_allclose(transform_response_units(stated, "1e-27 cm5 ph / s").detector_response, 1.0, rtol=1e-12)
 
 
 def test_transform_response_units_refuses_what_it_cannot_convert_on_the_detector():

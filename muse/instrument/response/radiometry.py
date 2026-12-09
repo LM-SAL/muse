@@ -83,16 +83,24 @@ def _calibration(
     return None
 
 
-def _stated(dataset: xr.Dataset, given: dict[str, u.Quantity | None], used: dict[str, xr.DataArray | None]) -> dict:
+def _stated(
+    dataset: xr.Dataset,
+    converted: xr.DataArray,
+    given: dict[str, u.Quantity | None],
+    used: dict[str, xr.DataArray | None],
+) -> dict:
     """
-    The ``gain`` and ``pair_energy`` coordinates of ``dataset`` that a conversion was
-    ``given`` another value for, holding the value it ``used``: the next conversion
-    reads them.
+    The ``gain`` and ``pair_energy`` coordinates of ``dataset`` that a conversion of
+    ``converted`` was ``given`` another value for, holding the value it ``used``: the
+    next conversion reads them.
     """
     stated = {}
     for name, unit in (("gain", u.electron / u.DN), ("pair_energy", u.eV / u.electron)):
         if given[name] is not None and used[name] is not None and name in dataset.coords:
-            along = used[name].broadcast_like(dataset[name])
+            # Along the coordinate it replaces, unless that lies along a dimension ``converted`` lacks, where no
+            # conversion can read it.
+            readable = set(dataset[name].dims) <= set(converted.dims)
+            along = used[name].broadcast_like(dataset[name]) if readable else used[name]
             stated[name] = xr.Variable(along.dims, along.values.copy(), {"units": str(unit)})
     return stated
 
@@ -226,6 +234,7 @@ def transform_response_units(
     pair_energy_on = _calibration(response, "pair_energy", pair_energy, u.eV / u.electron, wavelength, "response")
     stated = _stated(
         response,
+        response[variable],
         {"gain": gain, "pair_energy": pair_energy},
         {"gain": gain_on if dn_steps else None, "pair_energy": pair_energy_on if electron_steps else None},
     )
@@ -363,7 +372,10 @@ def transform_flux_units(
         else None
     )
     stated = _stated(
-        spectrum, {"gain": gain, "pair_energy": pair_energy}, {"gain": gain_on, "pair_energy": pair_energy_on}
+        spectrum,
+        spectrum.flux,
+        {"gain": gain, "pair_energy": pair_energy},
+        {"gain": gain_on, "pair_energy": pair_energy_on},
     )
     needs_gain, needs_pair_energy = bool(dn_steps) and gain_on is None, bool(electron_steps) and pair_energy_on is None
     if needs_gain or needs_pair_energy:
