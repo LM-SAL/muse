@@ -29,8 +29,6 @@ BIN_RTOL = 1e-2
 BIN_SHARE = 1e-3
 # float64 values (line lists, coordinates) agree between machines to 1e-15.
 STRICT_RTOL = 1e-5
-# Tutorial 09 reads this published line list. The gallery builds the other registered ZIPs.
-INPUT_ONLY = {"muse_chianti_line_list_171_FeIX171.073_sun_coronal_2021_chianti_density.zarr.zip"}
 
 
 def blocks(a) -> list[dict]:
@@ -122,7 +120,7 @@ def main(folder: str) -> int:
     # An empty output folder, so fetch_example_data downloads the uploaded copy.
     with tempfile.TemporaryDirectory() as empty:
         os.environ["MUSE_SYNTHESIS_TUTORIAL_OUTPUT_DIR"] = empty
-        for name in sorted(_ZARR_HASHES.keys() - INPUT_ONLY):
+        for name in sorted(_ZARR_HASHES):
             if name not in built:
                 print(f"{name}: not built")
                 failed = True
