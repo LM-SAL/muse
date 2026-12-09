@@ -220,10 +220,13 @@ def test_transform_response_units_converts_a_response_on_the_detector_at_each_pi
             "gain": ("line", [5.0, 20.0], {"units": "electron / DN"}),
             "pair_energy": ("line", [3.65, 7.3], {"units": "eV / electron"}),
         },
+        attrs={"pixel_width": "0.6 arcsec"},
     )
 
     # without a channel: the calibration is the response's own, line by line
-    out = transform_response_units(response, "1e-27 cm5 DN / s")
+    out = transform_response_units(response, "1e-27 cm5 DN / s", detector="CI")
+    # no step to a pixel is taken, so the pixel the response states is not replaced by a default
+    assert out.attrs["pixel_width"] == "0.6 arcsec"
 
     per_line = np.array([3.65 * 5.0, 7.3 * 20.0])[:, None, None]
     expected = _electrons_per_photon(np.transpose(wavelength), 1.0) / per_line
@@ -236,6 +239,19 @@ def test_transform_response_units_converts_a_response_on_the_detector_at_each_pi
         out.detector_response.values * np.array([5.0, 20.0])[:, None, None] / 8,
         rtol=1e-12,
     )
+    # and the result states it, so the way back needs no argument
+    assert by_argument.gain.values.tolist() == [8.0, 8.0]
+    back = transform_response_units(by_argument, "1e-27 cm5 ph / s")
+    np.testing.assert_allclose(back.detector_response.values, 1.0, rtol=1e-12)
+    # a gain that is not read, as on the way to electrons, replaces nothing
+    to_electrons = transform_response_units(response, "1e-27 cm5 electron / s", gain=8 * u.electron / u.DN)
+    assert to_electrons.gain.values.tolist() == [5.0, 20.0]
+    # a calibration along a dimension the response lacks cannot be read: the one given replaces it as it was used
+    one_line = response.isel(line=0, drop=True).assign_coords(gain=response.gain, pair_energy=response.pair_energy)
+    given = {"gain": 8 * u.electron / u.DN, "pair_energy": 3.65 * u.eV / u.electron}
+    stated = transform_response_units(one_line, "1e-27 cm5 DN / s", **given)
+    assert stated.gain.dims == stated.pair_energy.dims == ()
+    np.testing.assert_allclose(transform_response_units(stated, "1e-27 cm5 ph / s").detector_response, 1.0, rtol=1e-12)
 
 
 def test_transform_response_units_refuses_what_it_cannot_convert_on_the_detector():
@@ -254,6 +270,13 @@ def test_transform_response_units_refuses_what_it_cannot_convert_on_the_detector
     )
     with pytest.raises(ValueError, match="convert it before"):
         transform_response_units(imager, "1e-27 cm5 DN / s", **calibration)
+    # with its bins kept apart it is not: each bin is converted at its own wavelength
+    bins = [170.0, 171.0, 172.0]
+    in_bins = on_detector.rename(detector_x_pixel="wavelength_bin").assign_coords(
+        detector_wavelength=("wavelength_bin", bins, {"units": "Angstrom"})
+    )
+    out = transform_response_units(in_bins, "1e-27 cm5 DN / s", **calibration)
+    np.testing.assert_allclose(out.detector_response.values[0], _electrons_per_photon(bins, 3.65) / 8, rtol=1e-12)
 
 
 def test_transform_response_units_gives_the_same_after_the_detector_mapping_as_before_it():
@@ -332,6 +355,11 @@ def test_transform_flux_units_prefers_the_calibration_coordinates_of_the_spectru
     # the argument comes before the coordinate
     by_argument = transform_flux_units(spectrum, "DN / s", gain=8 * u.electron / u.DN)
     np.testing.assert_allclose(by_argument.flux.values, out.flux.values * np.array([[5.0], [20.0]]) / 8, rtol=1e-12)
+    # and the result states it, so the way back needs no argument
+    assert by_argument.gain.values.tolist() == [8.0, 8.0]
+    np.testing.assert_allclose(
+        transform_flux_units(by_argument, "ph / s").flux.values, spectrum.flux.values, rtol=1e-12
+    )
 
 
 def test_transform_flux_units_converts_pixel_by_pixel_at_the_detector_wavelength():

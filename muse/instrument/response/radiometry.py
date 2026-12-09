@@ -83,6 +83,28 @@ def _calibration(
     return None
 
 
+def _stated(
+    dataset: xr.Dataset,
+    converted: xr.DataArray,
+    given: dict[str, u.Quantity | None],
+    used: dict[str, xr.DataArray | None],
+) -> dict:
+    """
+    The ``gain`` and ``pair_energy`` coordinates of ``dataset`` that a conversion of
+    ``converted`` was ``given`` another value for, holding the value it ``used``: the
+    next conversion reads them.
+    """
+    stated = {}
+    for name, unit in (("gain", u.electron / u.DN), ("pair_energy", u.eV / u.electron)):
+        if given[name] is not None and used[name] is not None and name in dataset.coords:
+            # Along the coordinate it replaces, unless that lies along a dimension ``converted`` lacks, where no
+            # conversion can read it.
+            readable = set(dataset[name].dims) <= set(converted.dims)
+            along = used[name].broadcast_like(dataset[name]) if readable else used[name]
+            stated[name] = xr.Variable(along.dims, along.values.copy(), {"units": str(unit)})
+    return stated
+
+
 def _chain_conversion(
     old_unit: u.UnitBase,
     new_unit: u.UnitBase,
@@ -148,7 +170,8 @@ def transform_response_units(
     Steps along the detector chain energy -> photon -> electron -> data number (DN), and
     from per steradian to per detector pixel, as ``new_units`` requires.
 
-    Convert before `muse.instrument.map_response_to_ci_detector`, and before or after
+    Convert before `muse.instrument.map_response_to_ci_detector`, or after it where it
+    keeps the bins apart, and before or after
     `muse.instrument.map_response_to_sg_detector`; both pass the units through.
 
     Parameters
@@ -166,12 +189,14 @@ def transform_response_units(
     detector : {{"SG", "CI"}}, optional
         Detector whose default calibration to use, case-insensitive, by default ``"SG"``.
     pixel_width, pixel_height : `astropy.units.Quantity`, optional
-        Pixel angular size. If `None`, {pixel_width_sg} by {pixel_height_sg} for SG or
+        Pixel angular size, read only for a conversion from or to per steradian. If
+        `None`, {pixel_width_sg} by {pixel_height_sg} for SG or
         {pixel_width_ci} by {pixel_height_ci} for CI.
     gain, pair_energy : `astropy.units.Quantity`, optional
         Camera gain, convertible to electron/DN, and mean energy that frees one
         electron-hole pair in silicon. If `None`, the coordinate of that name of
-        ``response``, else the channel's value from ``instrument_defaults``.
+        ``response``, else the channel's value from ``instrument_defaults``. A value
+        given here and read replaces that coordinate in the result.
     instrument_defaults : `~muse.variables_schema.InstrumentDefaults`, optional
         The pixel sizes and calibrations to fall back on, by default
         `~muse.variables.DEFAULTS_MUSE`.
@@ -192,22 +217,27 @@ def transform_response_units(
     )
     old_unit = require_unit(response, variable, f"response.{variable}")
     new_unit = u.Unit(new_units)
-    photon_steps, electron_steps, _ = _chain_steps(old_unit, new_unit)
-    if on_detector and "detector_x_pixel" not in response[variable].dims and (photon_steps or electron_steps):
+    photon_steps, electron_steps, dn_steps = _chain_steps(old_unit, new_unit)
+    spectral = {"detector_x_pixel", "wavelength_bin"} & set(response[variable].dims)
+    if on_detector and not spectral and (photon_steps or electron_steps):
         msg = (
-            "response.detector_response has no detector_x_pixel dimension, so it is an imager's, integrated over "
-            "its band: convert it before muse.instrument.map_response_to_ci_detector"
+            "response.detector_response has no detector_x_pixel or wavelength_bin dimension, so it is an imager's, "
+            "integrated over its band: convert it before muse.instrument.map_response_to_ci_detector"
         )
         raise ValueError(msg)
     wavelength = coord_as_unit(response, grid, u.AA, f"response.{grid}")
 
     defaults = DEFAULTS_MUSE if instrument_defaults is None else instrument_defaults
     suffix = detector.upper()
-    pixel_width = _required(defaults, f"pixel_width_{suffix}") if pixel_width is None else pixel_width
-    pixel_height = _required(defaults, f"pixel_height_{suffix}") if pixel_height is None else pixel_height
 
     gain_on = _calibration(response, "gain", gain, u.electron / u.DN, wavelength, "response")
     pair_energy_on = _calibration(response, "pair_energy", pair_energy, u.eV / u.electron, wavelength, "response")
+    stated = _stated(
+        response,
+        response[variable],
+        {"gain": gain, "pair_energy": pair_energy},
+        {"gain": gain_on if dn_steps else None, "pair_energy": pair_energy_on if electron_steps else None},
+    )
     if gain_on is None or pair_energy_on is None:
         if channel is None:
             msg = "channel is required unless both gain and pair_energy are given"
@@ -228,12 +258,14 @@ def transform_response_units(
     gain = gain_on.values * u.electron / u.DN if gain is None else gain
     pair_energy = pair_energy_on.values * u.eV / u.electron if pair_energy is None else pair_energy
 
-    solid_angle = (pixel_width * pixel_height).to(u.sr)
-    pixel_steps = _unit_power(new_unit, u.sr) - _unit_power(old_unit, u.sr)
-    chain, dims = _chain_conversion(
+    factor, dims = _chain_conversion(
         old_unit, new_unit, response[variable], f"response.{variable}", wavelength, pair_energy_on, gain_on
     )
-    factor = solid_angle**pixel_steps * chain
+    if pixel_steps := _unit_power(new_unit, u.sr) - _unit_power(old_unit, u.sr):
+        # Read only for this step: add_history records them, and the response may state another imager's pixel.
+        pixel_width = _required(defaults, f"pixel_width_{suffix}") if pixel_width is None else pixel_width
+        pixel_height = _required(defaults, f"pixel_height_{suffix}") if pixel_height is None else pixel_height
+        factor = (pixel_width * pixel_height).to(u.sr) ** pixel_steps * factor
     try:
         residual = (1.0 * old_unit * factor.unit).to_value(new_unit)
     except u.UnitConversionError as exc:
@@ -243,7 +275,7 @@ def transform_response_units(
     converted = (response[variable] * xr.DataArray(factor.value * residual, dims=dims)).assign_attrs(
         {**response[variable].attrs, "units": str(new_unit)}
     )
-    result = response.assign({variable: converted})
+    result = response.assign({variable: converted}).assign_coords(stated)
     add_history(result, locals(), transform_response_units)
     return result
 
@@ -290,7 +322,8 @@ def transform_flux_units(
         ``wavelength`` coordinate. If `None`, the coordinate of that name of ``spectrum``,
         else each line's channel value from ``instrument_defaults``. ``gain`` is read only
         for a conversion to or from DN, ``pair_energy`` only for one between photons and
-        electrons or DN.
+        electrons or DN. A value given here and read replaces that coordinate in the
+        result.
     instrument_defaults : `~muse.variables_schema.InstrumentDefaults`, optional
         The calibrations to fall back on, by default `~muse.variables.DEFAULTS_MUSE`.
 
@@ -338,6 +371,12 @@ def transform_flux_units(
         if electron_steps
         else None
     )
+    stated = _stated(
+        spectrum,
+        spectrum.flux,
+        {"gain": gain, "pair_energy": pair_energy},
+        {"gain": gain_on, "pair_energy": pair_energy_on},
+    )
     needs_gain, needs_pair_energy = bool(dn_steps) and gain_on is None, bool(electron_steps) and pair_energy_on is None
     if needs_gain or needs_pair_energy:
         if "channel" not in spectrum.coords:
@@ -376,6 +415,6 @@ def transform_flux_units(
     flux = (spectrum.flux * xr.DataArray(factor.value * residual, dims=dims)).assign_attrs(
         {**spectrum.flux.attrs, "units": str(new_unit)}
     )
-    result = spectrum.assign(flux=flux)
+    result = spectrum.assign(flux=flux).assign_coords(stated)
     add_history(result, locals(), transform_flux_units)
     return result
