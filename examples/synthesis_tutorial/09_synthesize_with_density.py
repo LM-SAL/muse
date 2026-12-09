@@ -31,21 +31,9 @@ from muse.variables import DEFAULTS_MUSE
 # density of each of its bins, both saved by
 # :ref:`tutorial 01 <sphx_glr_generated_gallery_synthesis_tutorial_01_create_vdem.py>`.
 #
-# Next we will load two 171 Å line lists made as in
+# Next we will load the two 171 Å line lists made in
 # :ref:`tutorial 03 <sphx_glr_generated_gallery_synthesis_tutorial_03_prepare_chianti_line_lists.py>`:
-# one at a fixed pressure, and one with ``density`` instead of ``pressure``:
-#
-# .. code-block:: python
-#
-#     temperature = np.arange(4.5, 8.0, 0.1) * u.dex(u.K)
-#     density = 10 ** np.arange(7.5, 12.5, 0.5) * u.cm**-3
-#     line_list = create_chianti_line_list(
-#         temperature=temperature,
-#         density=density,
-#         abundance="sun_coronal_2021_chianti",
-#         wavelength_range=wavelength_range,
-#         ion_list=["fe_9"],
-#     )
+# one at a fixed pressure, and one on a grid of densities.
 #
 # The density-grid list, and everything derived from it, carries a ``logD``
 # dimension whose coordinate is ``log10(density)``.
