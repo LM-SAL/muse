@@ -21,8 +21,6 @@ _WAVELENGTH_SPACE_ALIASES = {
     "spectral_response": "detector_response",
     "wavelength_grid": "detector_wavelength",
 }
-# A response with neither of these as a dimension has no spectral axis: it is an imager's.
-_SPECTRAL_DIMS = {"detector_x_pixel", "wavelength_bin"}
 
 
 def _single_chunk_over(array: xr.DataArray, dims: Sequence[str]) -> xr.DataArray:
@@ -93,9 +91,9 @@ def _validate_inputs(vdem: xr.Dataset, response: xr.Dataset, sum_over: Sequence[
     if "slit" in response.dims and "slit" not in vdem.dims and response.slit.size > 1:
         msg = "response has a slit dimension and number of slits are greater than one, but vdem does not"
         raise ValueError(msg)
-    # An imager response images each slit position on its own, so only the VDEM may have slit.
-    if "slit" not in response.dims and "slit" in vdem.dims and _SPECTRAL_DIMS & set(response.dims):
-        msg = "vdem has a slit dimension but response does not"
+    # Detector pixels are those of one slit; any other response is the same at every slit position.
+    if "slit" not in response.dims and "slit" in vdem.dims and "detector_x_pixel" in response.dims:
+        msg = "vdem has a slit dimension but the response, on detector_x_pixel, does not: detector pixels are those of one slit"
         raise ValueError(msg)
     # 'vdop' is not in sum_over: einsum would keep it and return a wrong flux without an error.
     for name, dataset in (("vdem", vdem), ("response", response)):
@@ -143,16 +141,16 @@ def vdem_synthesis(
         divided by the bin widths (see that function's Notes).
     response : `xarray.Dataset`
         Response functions. ``detector_response`` and ``line_wavelength`` must define
-        units, and ``detector_wavelength`` too when its slit dimension stays in the output.
+        units, and ``detector_wavelength`` too unless its slit dimension is summed over.
         Indexed coordinates shared with ``vdem`` must match exactly, ``logT`` and
         ``doppler_velocity`` once in the units of ``vdem``, which both inputs must define
         for them; a dimension indexed on only one input is rejected. The names of
         `muse.instrument.create_spectral_response` (``spectral_response``,
         ``wavelength_grid``) are renamed to the detector names; such a response is still
-        per Å per steradian, with no detector mapping or photon conversion. An imager
-        response, from `muse.instrument.map_response_to_ci_detector`, has no slit
-        dimension and no spectral axis; it images each slit of the VDEM on its own, and
-        ``slit`` stays in the output.
+        per Å per steradian, with no detector mapping or photon conversion. A response
+        with no slit dimension that is not on detector pixels, such as an imager response
+        from `muse.instrument.map_response_to_ci_detector`, its bins summed or kept apart,
+        is applied at each slit of the VDEM on its own, and ``slit`` stays in the output.
     density : `xarray.DataArray`, optional
         Emission-measure-weighted mean electron density of each ``vdem`` bin, the
         integral of n_e^2 n_H dl over that of n_e n_H dl for the plasma in the bin.

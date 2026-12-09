@@ -1,1 +1,1 @@
-``vdem_synthesis`` accepts an imager response with a raster that has slits, and images each slit position on its own.
+``vdem_synthesis`` accepts an imager response, or a response still in wavelength space, with a raster that has slits, and applies it at each slit position on its own.

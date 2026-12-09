@@ -443,34 +443,34 @@ def test_vdem_synthesis_rejects_the_legacy_vdop_axis(response, raster) -> None:
     ("case", "match"),
     [
         ("raster_without_slit", "response has a slit dimension"),
-        ("response_without_slit", "vdem has a slit dimension but response does not"),
-        ("wavelength_response_without_slit", "vdem has a slit dimension but response does not"),
+        ("response_without_slit", "vdem has a slit dimension but the response, on detector_x_pixel, does not"),
     ],
 )
 def test_vdem_synthesis_rejects_mismatched_slit_dimensions(response, raster, case, match) -> None:
-    # A spectrograph response and its raster have the slit axis on both sides or on neither; contracting
+    # A spectrograph response on its detector and its raster have the slit axis on both sides or on neither; contracting
     # a multi-slit response against a raster that has no slit axis is not a meaningful synthesis.
     if case == "raster_without_slit":
         raster = raster.isel(slit=0, drop=True)
     else:
         response = response.isel(slit=0, drop=True)
-    if case == "wavelength_response_without_slit":
-        # the shape create_spectral_response returns: no slit, and the spectral axis in wavelength space
-        response = response.rename(detector_x_pixel="wavelength_bin")
 
     with pytest.raises(ValueError, match=match):
         vdem_synthesis(raster, response)
 
 
-def test_vdem_synthesis_images_each_slit_position_with_an_imager_response(response, raster, vdem) -> None:
-    # An imager response has no slit and no spectral axis, as map_response_to_ci_detector returns it.
-    imager = response.isel(slit=0, detector_x_pixel=0, drop=True)
+@pytest.mark.parametrize("bins_apart", [False, True])
+def test_vdem_synthesis_images_each_slit_position_with_an_imager_response(response, raster, vdem, bins_apart) -> None:
+    # An imager response has no slit, as map_response_to_ci_detector returns it, its wavelength bins summed or apart.
+    imager = response.isel(slit=0, drop=True)
+    imager = (
+        imager.rename(detector_x_pixel="wavelength_bin") if bins_apart else imager.isel(detector_x_pixel=0, drop=True)
+    )
 
     out = vdem_synthesis(raster, imager)
 
     # The same image as synthesizing the field in x and y and putting it on the raster afterwards.
     expected = reshape_x_to_slit_step(vdem_synthesis(vdem, imager))
-    assert set(out.flux.dims) == {"step", "slit", "y", "line"}
+    assert set(out.flux.dims) == {"step", "slit", "y", "line"} | ({"wavelength_bin"} if bins_apart else set())
     xr.testing.assert_allclose(out.flux.transpose(*expected.flux.dims), expected.flux)
 
 
