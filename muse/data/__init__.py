@@ -61,7 +61,7 @@ _ZARR_HASHES = {
     "eis_chianti_line_list_195_FeXII_sun_coronal_2021_chianti.zarr.zip": "d7b410d97d0169ceae9ddceef9c826d612366bcc7566933cbf0255dca575bc35",
     "muse_chianti_line_list_108_FeXIX108.355_FeXXI108.117_sun_coronal_2021_chianti.zarr.zip": "7ea8b5c6e4405259c7713917c6f5e0562c7328872dbab76f7c78a64e9050afc4",
     "muse_chianti_line_list_171_FeIX171.073_sun_coronal_2021_chianti.zarr.zip": "956e468f43f2880f68ee3fd5f9b391b2e9d479ef65f0b07c92b9abbe42c92c74",
-    "muse_chianti_line_list_171_FeIX171.073_sun_coronal_2021_chianti_density.zarr.zip": "9ea6ea97aad8ad53d373d900f201df37686613d0769c7640e7b30d41be427ba4",
+    "muse_chianti_line_list_171_FeIX171.073_sun_coronal_2021_chianti_density.zarr.zip": "b78cdf0439ca534f689424a215fbb2cdb13d35b797e8b37b54f55af4c9b00288",
     "muse_chianti_line_list_284_FeXV284.163_sun_coronal_2021_chianti.zarr.zip": "82e9d9e4d5cec21b10b490d5e341651339a1510324b261dd5c18220413818d43",
     "muse_example_vdem.zarr.zip": "4a1dcd248c63b6f225599725a0a84a45bda1fa3de9348acc895985bdd8644eee",
     "muse_example_vdem_density.zarr.zip": "51db6858c9389169283200c9664b52b5905ef35dea0dddade6fecab8921980ef",
