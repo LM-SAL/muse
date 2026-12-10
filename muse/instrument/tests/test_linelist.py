@@ -149,6 +149,14 @@ def test_converts_units_for_chianti(monkeypatch):
         create_chianti_line_list(TEMPERATURE, pressure=PRESSURE, wavelength_range=[170, 172] * u.AA, ion_list=["fe_9"])
 
 
+def test_a_chianti_selection_without_a_line_producing_ion_reads_as_no_lines(monkeypatch):
+    # As ChiantiPy fails for such a selection: on its own Intensity attribute, which it never set.
+    fake = type("FakeChianti", (), {"bunch": staticmethod(lambda *_args, **_kwargs: object().Intensity)})
+    monkeypatch.setattr(linelist, "_initialize_chianti", lambda: ("test", fake))
+    with pytest.raises(ValueError, match="CHIANTI returned no lines"):
+        create_chianti_line_list(TEMPERATURE, pressure=PRESSURE, wavelength_range=[170, 172] * u.AA, ion_list=["h_2"])
+
+
 def test_missing_xuvtop_raises(monkeypatch):
     pytest.importorskip("ChiantiPy")
     monkeypatch.delenv("XUVTOP", raising=False)
