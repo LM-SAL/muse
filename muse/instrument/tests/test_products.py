@@ -98,23 +98,20 @@ def _line_list_backend(_temperature, *, pressure=None, density=None, **_kwargs):
 
 
 @pytest.fixture(autouse=True, scope="module")
-def _fake_line_list_backend():
+def _fake_backends():
     """
-    The test line list in place of fiasco, also for the products made once per module.
+    The test line list and continuum in place of fiasco, also for the products made once
+    per module.
     """
     with pytest.MonkeyPatch.context() as monkeypatch:
         monkeypatch.setitem(cache._LINE_LIST_BACKENDS, "fiasco", _line_list_backend)
+        monkeypatch.setitem(cache._CONTINUUM_BACKENDS, "fiasco", fake_continuum)
         yield
 
 
 @pytest.fixture(scope="module")
 def inputs(tmp_path_factory):
     return {"area": _area_file(tmp_path_factory.mktemp("inputs"))}
-
-
-@pytest.fixture
-def _fake_continuum_backend(monkeypatch):
-    monkeypatch.setitem(cache._CONTINUUM_BACKENDS, "fiasco", fake_continuum)
 
 
 def _options(inputs, output_directory, **overrides):
@@ -153,9 +150,7 @@ def sg_products(inputs, tmp_path_factory):
 
 @pytest.fixture(scope="module")
 def ci_products(inputs, tmp_path_factory):
-    with pytest.MonkeyPatch.context() as monkeypatch:
-        monkeypatch.setitem(cache._CONTINUUM_BACKENDS, "fiasco", fake_continuum)
-        return _ci(inputs, tmp_path_factory.mktemp("ci"))
+    return _ci(inputs, tmp_path_factory.mktemp("ci"))
 
 
 def _only(products, pattern):
@@ -381,7 +376,6 @@ def test_imager_response_is_the_photon_cube_in_dn_integrated(ci_products):
     np.testing.assert_allclose(response.detector_response.transpose(*expected.dims).values, expected.values, rtol=1e-12)
 
 
-@pytest.mark.usefixtures("_fake_continuum_backend")
 def test_each_imager_file_is_converted_with_its_own_detector(inputs, ci_products, tmp_path):
     twice_the_gain = {"gain": "20.0 electron / DN", "pair_energy": "3.65 eV / electron"}
     reference = read_response(_only(ci_products, f"response_ci_171_{TAIL}_DN")).detector_response
@@ -400,7 +394,6 @@ def test_each_imager_file_is_converted_with_its_own_detector(inputs, ci_products
     xr.testing.assert_allclose(doubled.detector_response.drop_vars("gain"), (reference / 2).drop_vars("gain"))
 
 
-@pytest.mark.usefixtures("_fake_continuum_backend")
 def test_a_density_grid_goes_into_one_product_whole(inputs, tmp_path):
     options = {"pressure": None, "density": [1e9, 1e10] * u.cm**-3}
 
@@ -667,7 +660,6 @@ def test_files_a_generator_cannot_use_stop_the_call_before_any_work(inputs, tmp_
     assert not (tmp_path / "run").exists()
 
 
-@pytest.mark.usefixtures("_fake_continuum_backend")
 def test_generate_sg_continuum_responses(inputs, sg_products, tmp_path):
     # coarser than the lines, with the same ends
     velocities = DOPPLER_VELOCITY[[0, -1]]
@@ -696,7 +688,6 @@ def test_generate_sg_continuum_responses(inputs, sg_products, tmp_path):
     xr.testing.assert_allclose(_main_response(lines), 2 * _main_response(sg_products))
 
 
-@pytest.mark.usefixtures("_fake_continuum_backend")
 def test_the_defaults_of_the_continuum_generator(inputs, tmp_path):
     """
     Every default abundance and pressure gets one product, as for the lines, on the
@@ -776,9 +767,7 @@ def test_the_sg_products_follow_the_instrument_defaults_they_are_given(inputs, s
     )
 
     lines = _sg(inputs, tmp_path / "lines", maximum_contaminants=1, instrument_defaults=defaults)
-    with pytest.MonkeyPatch.context() as continuum:
-        continuum.setitem(cache._CONTINUUM_BACKENDS, "fiasco", fake_continuum)
-        continua = _sg_continuum(inputs, tmp_path / "continuum", instrument_defaults=defaults)
+    continua = _sg_continuum(inputs, tmp_path / "continuum", instrument_defaults=defaults)
 
     assert sorted(_prefixes(lines)) == [
         f"response_sg_171_FeX174.500_detector_{TAIL}",
@@ -835,9 +824,10 @@ def test_the_ci_products_follow_the_instrument_defaults_they_are_given(inputs, t
         read_response(custom).detector_response, 1.5 * read_response(default).detector_response, rtol=1e-12
     )
     assert read_response(custom).attrs["instrument_defaults"].startswith("custom ")
-    # without a continuum none is claimed
+    # without a continuum none is claimed, and the response holds the lines alone
     attrs = read_response(default).attrs
     assert (attrs["include_continuum"], "continuum_backend" in attrs) == (0, False)
+    assert read_response(default).line.values.tolist() == ["195 lines"]
 
 
 def test_imager_files_that_state_their_detector_need_no_imager_in_the_defaults(inputs, tmp_path):
