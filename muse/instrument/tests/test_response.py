@@ -63,12 +63,12 @@ def test_map_response_to_sg_detector_geometry_and_units():
         response,
         number_of_slits=2,
         dispersion=0.1 * u.AA / u.pix,
-        pixels_between_slits=2 * u.pix,
+        pixels_between_slits=3 * u.pix,
         detector_x_pixels=4,
         wavelength_start=170 * u.AA,
     )
 
-    expected_wavelength = (170.0 + np.arange(4) * 0.1)[np.newaxis, :] - np.array([[0.0], [0.2]])
+    expected_wavelength = (170.0 + np.arange(4) * 0.1)[np.newaxis, :] - np.array([[0.0], [0.3]])
     wavelength = response.wavelength_grid.values
     expected_response = np.stack([np.interp(row, wavelength, wavelength) for row in expected_wavelength]) * 0.1
 
@@ -85,6 +85,8 @@ def test_map_response_to_sg_detector_geometry_and_units():
     assert "channel" not in mapped.coords
     assert "wavelength_bin" not in mapped.dims
     assert mapped.attrs["history"][-1].startswith("map_response_to_sg_detector(")
+    # without the noise of 0.1 * 3
+    assert mapped.attrs["spectral_slit_separation"] == "300 mAngstrom"
     xr.testing.assert_identical(response, original)
 
 
@@ -141,19 +143,6 @@ def test_map_response_to_sg_detector_rejects_invalid_inputs(edit, kwargs, match)
     response = _spectral_response()
     with pytest.raises(ValueError, match=match):
         map_response_to_sg_detector(edit(response) if edit else response, **{"channel": 171 * u.AA, **kwargs})
-
-
-def test_a_mapped_response_states_how_far_apart_its_slits_fall():
-    # given a dispersion, the separation is that of its pixels between slits, without the noise of 0.01 * 41
-    explicit = map_response_to_sg_detector(
-        _spectral_response(),
-        number_of_slits=2,
-        dispersion=0.01 * u.AA / u.pix,
-        pixels_between_slits=41 * u.pix,
-        detector_x_pixels=4,
-        wavelength_start=170 * u.AA,
-    )
-    assert explicit.attrs["spectral_slit_separation"] == "410 mAngstrom"
 
 
 def test_map_response_to_ci_detector_integrates_nonuniform_grid_without_detector_axis():
