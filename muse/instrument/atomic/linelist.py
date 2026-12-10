@@ -70,14 +70,12 @@ def create_chianti_line_list(
     wavelength_range : `astropy.units.Quantity`
         Lowest and highest wavelength, convertible to Angstrom.
     minimum_abundance : `float`, optional
-        Finite positive minimum elemental abundance to keep. Mutually exclusive
-        with ``element_list`` and ``ion_list``.
+        Finite positive minimum elemental abundance to keep.
     element_list : `list` of `str`, optional
         CHIANTI element symbols to include, such as ``"fe"`` and ``"o"``.
-        Mutually exclusive with ``ion_list`` and ``minimum_abundance``.
     ion_list : `list` of `str`, optional
-        CHIANTI ion names to include, such as ``"fe_9"``. Mutually exclusive
-        with ``element_list`` and ``minimum_abundance``.
+        CHIANTI ion names to include, such as ``"fe_9"``. Give exactly one of
+        ``minimum_abundance``, ``element_list`` and ``ion_list``.
 
     Returns
     -------
