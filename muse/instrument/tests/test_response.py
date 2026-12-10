@@ -126,29 +126,21 @@ def test_map_response_to_sg_detector_preserves_invalid_physical_line_wavelength(
         ),
         (None, {"pixels_between_slits": 0 * u.pix}, "pixels_between_slits"),
         (None, {"number_of_slits": 0}, "number_of_slits"),
+        (None, {"channel": None}, "missing: number_of_slits, dispersion, detector_x_pixels, wavelength_start"),
+        (
+            None,
+            {
+                "dispersion": 0.1 * u.AA / u.pix,
+                "instrument_defaults": evolve(DEFAULTS_MUSE, pixels_between_slits_SG=None),
+            },
+            "missing: pixels_between_slits",
+        ),
     ],
 )
 def test_map_response_to_sg_detector_rejects_invalid_inputs(edit, kwargs, match):
     response = _spectral_response()
     with pytest.raises(ValueError, match=match):
         map_response_to_sg_detector(edit(response) if edit else response, **{"channel": 171 * u.AA, **kwargs})
-
-
-def test_map_response_to_sg_detector_requires_explicit_geometry_without_channel():
-    with pytest.raises(
-        ValueError,
-        match="missing: number_of_slits, dispersion, detector_x_pixels, wavelength_start",
-    ):
-        map_response_to_sg_detector(_spectral_response())
-
-
-def test_map_response_to_sg_detector_refuses_slits_without_their_spacing():
-    no_spacing = evolve(DEFAULTS_MUSE, pixels_between_slits_SG=None)
-
-    with pytest.raises(ValueError, match="missing: pixels_between_slits"):
-        map_response_to_sg_detector(
-            _spectral_response(), channel=171 * u.AA, dispersion=0.1 * u.AA / u.pix, instrument_defaults=no_spacing
-        )
 
 
 def test_a_mapped_response_states_how_far_apart_its_slits_fall():
