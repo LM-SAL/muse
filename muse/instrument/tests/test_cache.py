@@ -110,10 +110,16 @@ def test_a_cache_directory_that_cannot_be_written_fails_before_the_creation(tmp_
 
 def test_a_cache_serves_the_plasma_points_it_holds(tmp_path, continuum_calls):
     load_or_create_continuum(tmp_path, **CONTINUUM, pressure=_pressure([5e15, 3e15, 7e15]))
+    # In SI each is a bit off the stored value: the requested bits come back, or line list and continuum misalign.
+    in_si = [7e21, 5e21] * u.K / u.m**3
+    requested = in_si.to_value(u.K / u.cm**3).tolist()
+    assert requested != [7e15, 5e15]
 
-    actual = load_or_create_continuum(tmp_path, **CONTINUUM, pressure=_pressure([7e15, 5e15]))
+    actual = load_or_create_continuum(tmp_path, **CONTINUUM, pressure=in_si)
 
     assert len(continuum_calls) == 1
+    assert actual.pressure.values.tolist() == requested
+    assert actual.pressure.attrs["units"] == "K / cm3"
     # the two-photon part of the synthetic continuum is 1e-40 times the plasma value, over 1e-27
     two_photon = actual.spectral_response.sel(line="two-photon").transpose("pressure", "logT", "wavelength_bin").values
     np.testing.assert_allclose(
@@ -171,23 +177,6 @@ def test_two_grids_with_one_file_name_do_not_share_a_continuum(tmp_path, continu
     with pytest.raises(ValueError, match="is on other wavelengths than requested"):
         load_or_create_continuum(tmp_path, **{**kwargs, "wavelength_grid": [170.0, 171.001, 172.0] * u.AA})
 
-    assert len(continuum_calls) == 1
-
-
-def test_the_requested_values_come_back_bit_for_bit(tmp_path, continuum_calls):
-    """
-    A pressure given in SI is one bit away from the one in the file; a line list and a
-    continuum that each kept their own number would not align.
-    """
-    load_or_create_continuum(tmp_path, **CONTINUUM, pressure=_pressure([1e15]))
-    in_si = [1e21] * u.K / u.m**3
-    requested = in_si.to_value(u.K / u.cm**3).tolist()
-    assert requested != [1e15]
-
-    continuum = load_or_create_continuum(tmp_path, **CONTINUUM, pressure=in_si)
-
-    assert continuum.pressure.values.tolist() == requested
-    assert continuum.pressure.attrs["units"] == "K / cm3"
     assert len(continuum_calls) == 1
 
 
