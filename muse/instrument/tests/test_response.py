@@ -122,7 +122,7 @@ def test_map_response_to_sg_detector_requires_effective_area():
         ("channel", ValueError, "unsupported MUSE SG channel"),
         ("channel_shape", ValueError, "scalar wavelength"),
         ("channel_nonfinite", ValueError, "finite, positive wavelength"),
-        ("schema", ValueError, "missing required variables"),
+        ("schema", ValueError, "line_wavelength is missing"),
         ("normalization", ValueError, "normalization"),
         ("wavelength_grid_empty", ValueError, "wavelength_grid"),
         ("wavelength_grid_positive", ValueError, "positive"),
