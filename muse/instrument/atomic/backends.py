@@ -61,13 +61,9 @@ def _validate_grid(values: u.Quantity, name: str, unit: u.UnitBase, dimension: s
     return xr.DataArray(data, dims=dimension)
 
 
-def _plasma_axis_units(plasma_dim: str) -> str:
-    return str(u.dex(u.cm**-3) if plasma_dim == "logD" else u.K / u.cm**3)
-
-
 def _broadcast_plasma_grid(
     temperature: xr.DataArray, plasma_grid: xr.DataArray, *, by_density: bool
-) -> tuple[xr.DataArray, xr.DataArray, dict[str, np.ndarray]]:
+) -> tuple[xr.DataArray, xr.DataArray, dict[str, tuple]]:
     """
     Temperature and density on the full grid, and the plasma coordinate: ``logD``
     (``log10(density)``) for a density grid, else the pressure, with density ``pressure
@@ -76,9 +72,11 @@ def _broadcast_plasma_grid(
     if by_density:
         plasma_grid = plasma_grid.rename({plasma_grid.dims[0]: "logD"})
         temperature_broadcast, density_broadcast = xr.broadcast(temperature, plasma_grid)
-        return temperature_broadcast, density_broadcast, {"logD": np.log10(plasma_grid.data)}
+        logD = ("logD", np.log10(plasma_grid.data), {"units": str(u.dex(u.cm**-3))})
+        return temperature_broadcast, density_broadcast, {"logD": logD}
     density_broadcast = plasma_grid / temperature
-    return temperature.broadcast_like(density_broadcast), density_broadcast, {plasma_grid.dims[0]: plasma_grid.data}
+    pressure = (plasma_grid.dims[0], plasma_grid.data, {"units": str(u.K / u.cm**3)})
+    return temperature.broadcast_like(density_broadcast), density_broadcast, {plasma_grid.dims[0]: pressure}
 
 
 def _initialize_chianti() -> tuple[str, ModuleType]:

@@ -20,7 +20,6 @@ from muse.instrument.atomic.backends import (
     _import_fiasco,
     _initialize_chianti,
     _map_ion_groups,
-    _plasma_axis_units,
     _validate_plasma_inputs,
 )
 from muse.utils.utils import add_history, coord_as_unit, require_unit
@@ -137,7 +136,7 @@ def _chianti_bunch_to_dataset(
     *,
     temperature: xr.DataArray,
     temperature_broadcast: xr.DataArray,
-    plasma_coords: dict[str, np.ndarray],
+    plasma_coords: dict[str, tuple],
     wavelength_range: tuple[float, float],
     chiantipy_version: str,
 ) -> xr.Dataset:
@@ -181,7 +180,7 @@ def _line_list_dataset(
     *,
     temperature: xr.DataArray,
     temperature_broadcast: xr.DataArray,
-    plasma_coords: dict[str, np.ndarray],
+    plasma_coords: dict[str, tuple],
     wavelength_range: tuple[float, float],
     attrs: dict,
 ) -> xr.Dataset:
@@ -203,8 +202,6 @@ def _line_list_dataset(
     line_list.wavelength.attrs["units"] = str(u.AA)
     line_list.gofnt.attrs["units"] = "erg cm3 / (s sr)"
     line_list.logT.attrs["units"] = str(u.dex(u.K))
-    for plasma_dim in plasma_coords:
-        line_list[plasma_dim].attrs["units"] = _plasma_axis_units(plasma_dim)
 
     in_range = (line_list.wavelength >= wavelength_range[0]) & (line_list.wavelength <= wavelength_range[1])
     # isel copies every array, gofnt included: skipped when nothing is cut.

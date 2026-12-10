@@ -16,7 +16,6 @@ from muse.instrument.atomic.backends import (
     _import_fiasco,
     _initialize_chianti,
     _map_ion_groups,
-    _plasma_axis_units,
     _validate_plasma_inputs,
 )
 from muse.log import logger
@@ -312,7 +311,7 @@ def _continuum_dataset(
     coords = {"logT": ("logT", np.log10(temperature.data), {"units": str(u.dex(u.K))}), **plasma_coords}
     density_independent = [
         xr.DataArray(values / _NORMALIZATION, dims=("logT", "wavelength_bin")).expand_dims(
-            {plasma_dim: plasma_coords[plasma_dim]}
+            {plasma_dim: plasma_coords[plasma_dim][1]}
         )
         for values in (free_free, free_bound)
     ]
@@ -325,7 +324,6 @@ def _continuum_dataset(
         dim=xr.DataArray(list(_COMPONENTS), dims="line"),
     ).assign_coords(coords)
     spectral_response.attrs["units"] = str(_NORMALIZATION * u.erg * u.cm**3 / u.s / u.sr / u.AA)
-    spectral_response[plasma_dim].attrs["units"] = _plasma_axis_units(plasma_dim)
     continuum = xr.Dataset({"spectral_response": spectral_response}, attrs={"normalization": _NORMALIZATION, **attrs})
     return continuum.assign_coords(
         **_wavelength_bin_coords(wavelength_grid, _centers_to_edges(wavelength_grid)),
