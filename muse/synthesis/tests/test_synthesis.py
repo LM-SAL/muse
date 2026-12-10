@@ -22,7 +22,7 @@ def _mps_available() -> bool:
         import torch  # NOQA: PLC0415
     except ImportError:
         return False
-    return hasattr(torch.backends, "mps") and torch.backends.mps.is_available()
+    return torch.backends.mps.is_available()
 
 
 def test_vdem_synthesis(response, raster) -> None:
