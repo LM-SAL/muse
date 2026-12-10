@@ -13,20 +13,6 @@ import astropy.units as u
 
 from muse.variables import DEFAULTS_MUSE
 
-__all__ = [
-    "fake_continuum",
-    "fake_density_response",
-    "fake_effective_area",
-    "fake_line_list",
-    "fake_loop_regions",
-    "fake_loop_response",
-    "fake_loop_vdem",
-    "fake_response",
-    "fake_response_file_contents",
-    "fake_vdem",
-    "fake_vdem_offgrid",
-]
-
 
 def fake_line_list(n_lines=2, wavelength=None, logT=None):
     """
