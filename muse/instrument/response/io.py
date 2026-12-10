@@ -2,7 +2,6 @@ import numbers
 from pathlib import Path
 from collections.abc import Mapping, Sequence
 
-import dask
 import numpy as np
 import xarray as xr
 from zarr.codecs import BloscCodec
@@ -389,57 +388,54 @@ def read_responses(
         msg = "pass at least one response file"
         raise ValueError(msg)
 
-    with dask.config.set(**{"array.slicing.split_large_chunks": False}):
-        datasets = []
-        for response_file in response_files:
-            dataset = read_response(
-                Path(response_file),
-                logT=logT,
-                doppler_velocity=doppler_velocity,
-                number_of_slits=number_of_slits,
-                logT_method=logT_method,
-                doppler_velocity_method=doppler_velocity_method,
-                chunked=chunked,
-            )
-            if "line" not in dataset.detector_response.dims:
-                msg = f"{response_file} has no line dimension; use read_response for a channel-summed file"
-                raise ValueError(msg)
-            if "channel" not in dataset.coords:
-                msg = f"{response_file} has no channel coordinate, which read_responses takes the channel from"
-                raise ValueError(msg)
-            # A file may state one channel for all lines.
-            dataset = dataset.assign_coords(channel=dataset.channel.broadcast_like(dataset.line))
-            unused_dims = [dim for dim in dataset.dims if dim not in dataset.detector_response.dims]
-            datasets.append(dataset.drop_dims(unused_dims))
-        for what, value_of in (
-            ("instrument defaults", lambda dataset: dataset.attrs.get("instrument_defaults")),
-            ("units", lambda dataset: dataset.detector_response.attrs.get("units")),
-        ):
-            if len(values := {str(value_of(dataset)) for dataset in datasets}) > 1:
+    datasets = []
+    for response_file in response_files:
+        dataset = read_response(
+            Path(response_file),
+            logT=logT,
+            doppler_velocity=doppler_velocity,
+            number_of_slits=number_of_slits,
+            logT_method=logT_method,
+            doppler_velocity_method=doppler_velocity_method,
+            chunked=chunked,
+        )
+        if "line" not in dataset.detector_response.dims:
+            msg = f"{response_file} has no line dimension; use read_response for a channel-summed file"
+            raise ValueError(msg)
+        if "channel" not in dataset.coords:
+            msg = f"{response_file} has no channel coordinate, which read_responses takes the channel from"
+            raise ValueError(msg)
+        # A file may state one channel for all lines.
+        dataset = dataset.assign_coords(channel=dataset.channel.broadcast_like(dataset.line))
+        unused_dims = [dim for dim in dataset.dims if dim not in dataset.detector_response.dims]
+        datasets.append(dataset.drop_dims(unused_dims))
+    for what, value_of in (
+        ("instrument defaults", lambda dataset: dataset.attrs.get("instrument_defaults")),
+        ("units", lambda dataset: dataset.detector_response.attrs.get("units")),
+    ):
+        if len(values := {str(value_of(dataset)) for dataset in datasets}) > 1:
+            msg = f"the files are of different {what} ({', '.join(sorted(values))}); read those of one kind together"
+            raise ValueError(msg)
+    read_from = {}
+    for response_file, dataset in zip(response_files, datasets, strict=True):
+        for entry in zip(dataset.line.values.tolist(), dataset.channel.values.tolist(), strict=True):
+            if entry in read_from:
+                # The sum of the lines of its channel would count it twice.
                 msg = (
-                    f"the files are of different {what} ({', '.join(sorted(values))}); read those of one kind together"
+                    f"{read_from[entry]} and {response_file} both hold the line {entry[0]!r} of channel "
+                    f"{entry[1]:g}; read one of them"
                 )
                 raise ValueError(msg)
-        read_from = {}
-        for response_file, dataset in zip(response_files, datasets, strict=True):
-            for entry in zip(dataset.line.values.tolist(), dataset.channel.values.tolist(), strict=True):
-                if entry in read_from:
-                    # The sum of the lines of its channel would count it twice.
-                    msg = (
-                        f"{read_from[entry]} and {response_file} both hold the line {entry[0]!r} of channel "
-                        f"{entry[1]:g}; read one of them"
-                    )
-                    raise ValueError(msg)
-                read_from[entry] = response_file
-        response = xr.concat(
-            datasets,
-            dim="line",
-            data_vars="all",
-            coords="different",
-            compat="equals",
-            join="exact",
-            combine_attrs="drop_conflicts",
-        )
+            read_from[entry] = response_file
+    response = xr.concat(
+        datasets,
+        dim="line",
+        data_vars="all",
+        coords="different",
+        compat="equals",
+        join="exact",
+        combine_attrs="drop_conflicts",
+    )
     # combine_attrs="drop_conflicts" kept what every file agrees on, their dates included.
     add_history(response, locals(), read_responses, sources=datasets, reading=True)
     return response
