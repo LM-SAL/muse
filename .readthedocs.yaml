@@ -26,5 +26,4 @@ python:
     - method: pip
       extra_requirements:
         - docs
-        - chianti
       path: .
