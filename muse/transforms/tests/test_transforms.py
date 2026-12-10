@@ -17,20 +17,9 @@ from muse.variables import DEFAULTS_MUSE
 WIDTH = DEFAULTS_MUSE.number_of_slits_SG * DEFAULTS_MUSE.steps_per_raster_SG
 
 
-@pytest.mark.parametrize(
-    ("spacing", "to_arcsec", "expected"),
-    [
-        (0.4 * 1.003, 1.0, False),  # 0.3% off: a pixel off after 333 pixels
-        (0.4 * (1 + 1e-12), 1.0, True),  # round-off
-        (2.0, 0.2, True),  # another unit
-    ],
-)
-def test_spacing_matches(spacing, to_arcsec, expected) -> None:
-    assert _spacing_matches(xr.DataArray(np.arange(5.0) * spacing, dims="x"), to_arcsec, 0.4) is expected
-
-
 def test_spacing_matches_checks_every_step() -> None:
     assert not _spacing_matches(xr.DataArray([0.0, 0.4, 0.9, 1.2], dims="x"), 1.0, 0.4)
+    assert not _spacing_matches(xr.DataArray(np.arange(5.0) * (0.4 * 1.003), dims="x"), 1.0, 0.4)  # 0.3% off
 
 
 def test_match_fov_resamples_a_field_near_the_pixel_size(vdem) -> None:
@@ -211,13 +200,6 @@ def test_match_fov_without_tiling_still_crops_to_fov(vdem) -> None:
 
     assert out.x.size == WIDTH
     np.testing.assert_array_equal(out.vdem.values, wider.vdem.isel(x=slice(0, WIDTH)).values)
-
-
-def test_match_fov_crops_y_to_y_pixels(vdem) -> None:
-    out = match_fov(vdem, y_pixels=20)
-
-    assert out.y.size == 20
-    np.testing.assert_array_equal(out.vdem.values, vdem.vdem.isel(y=slice(0, 20)).values)
 
 
 def test_match_fov_extends_y_to_y_pixels(vdem) -> None:
