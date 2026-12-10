@@ -8,7 +8,7 @@ from astropy.stats import gaussian_sigma_to_fwhm
 
 from muse.instrument import create_effective_area
 from muse.instrument.response.spectral import create_log_wavelength_edges, create_spectral_response
-from muse.tests.helpers import fake_effective_area, fake_line_list
+from muse.tests.helpers import bin_width, fake_effective_area, fake_line_list
 
 RESPONSE_NORMALIZATION = 1e-27
 DEFAULT_WAVELENGTH_GRID = np.arange(170.0, 172.002, 0.002) * u.AA
@@ -331,12 +331,8 @@ def test_main_lines_validation(main_lines, error, match):
         )
 
 
-def _bin_width(response):
-    return response.wavelength_bounds.isel(bound=1) - response.wavelength_bounds.isel(bound=0)
-
-
 def _total(response):
-    return (response.spectral_response * _bin_width(response)).sum("wavelength_bin")
+    return (response.spectral_response * bin_width(response)).sum("wavelength_bin")
 
 
 def _integral_ratio(response, line_list, index=0):
@@ -382,7 +378,7 @@ def test_wavelength_edges_define_the_bins():
     )
     assert response.sizes["wavelength_bin"] == edges.size - 1
     np.testing.assert_allclose(response.wavelength_grid.values, 0.5 * (edges[1:] + edges[:-1]).value)
-    np.testing.assert_allclose(_bin_width(response).values, np.diff(edges.value))
+    np.testing.assert_allclose(bin_width(response).values, np.diff(edges.value))
     assert response.wavelength_grid.attrs["bounds"] == "wavelength_bounds"
     assert response.wavelength_bounds.attrs["units"] == "Angstrom"
     # a line far narrower than its bin is conserved exactly
@@ -393,7 +389,7 @@ def test_grid_bounds_are_halfway_between_samples():
     line_list = fake_line_list(1)
     grid = np.arange(170.0, 172.0, 0.2) * u.AA
     response = create_spectral_response(line_list, grid, main_lines=[line_list.full_name[0].item()])
-    np.testing.assert_allclose(_bin_width(response).values, 0.2)
+    np.testing.assert_allclose(bin_width(response).values, 0.2)
     np.testing.assert_allclose(response.wavelength_bounds.mean("bound").values, grid.value)
     assert response.wavelength_bounds.dims == ("wavelength_bin", "bound")
 

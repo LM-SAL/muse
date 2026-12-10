@@ -83,6 +83,10 @@ def fake_effective_area(
     )
 
 
+def bin_width(response):
+    return response.wavelength_bounds.isel(bound=1) - response.wavelength_bounds.isel(bound=0)
+
+
 def _clean_version(version: str) -> str:
     """
     Collapse dev/rc versions to "dev", otherwise strip the dots.

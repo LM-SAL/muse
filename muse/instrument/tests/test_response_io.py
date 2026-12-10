@@ -12,7 +12,7 @@ import astropy.units as u
 from muse.instrument import align_response_and_vdem
 from muse.instrument.response import io
 from muse.instrument.response.io import read_response, read_responses, save_response, save_spectral_response
-from muse.tests.helpers import fake_response, fake_response_file_contents, fake_vdem
+from muse.tests.helpers import fake_response, fake_response_file_contents
 
 pytestmark = [
     pytest.mark.filterwarnings("ignore::zarr.errors.UnstableSpecificationWarning"),
@@ -151,8 +151,7 @@ def test_overlapping_saves_keep_the_first_completed_response(tmp_path, monkeypat
         ("bad_suffix", ValueError, "must end in"),
     ],
 )
-def test_save_response_validates_the_response(tmp_path, case, error, match) -> None:
-    response = fake_response()
+def test_save_response_validates_the_response(tmp_path, response, case, error, match) -> None:
     path = tmp_path / "response.nc"
     if case == "missing_variable":
         response = response.drop_vars("detector_response")
@@ -485,9 +484,8 @@ def test_read_responses_refuses_a_channel_summed_file(tmp_path) -> None:
         read_responses([path])
 
 
-def test_align_response_and_vdem_honors_custom_coord_methods() -> None:
-    response = fake_response().isel(logT=[0, 2, 5, 6], doppler_velocity=[0, 2, 4, 8])
-    vdem = fake_vdem()
+def test_align_response_and_vdem_honors_custom_coord_methods(response, vdem) -> None:
+    response = response.isel(logT=[0, 2, 5, 6], doppler_velocity=[0, 2, 4, 8])
     nearest = {"logT": ("nearest", u.dex(u.K)), "doppler_velocity": ("nearest", u.km / u.s)}
 
     nearest_response, nearest_vdem = align_response_and_vdem(response, vdem, coordinate_methods=nearest)
@@ -499,9 +497,8 @@ def test_align_response_and_vdem_honors_custom_coord_methods() -> None:
     assert not np.allclose(nearest_response.detector_response, default_response.detector_response)
 
 
-def test_align_response_and_vdem_trims_both_outputs_to_overlap() -> None:
-    response = fake_response().isel(logT=slice(1, -1), doppler_velocity=slice(1, -1))
-    vdem = fake_vdem()
+def test_align_response_and_vdem_trims_both_outputs_to_overlap(response, vdem) -> None:
+    response = response.isel(logT=slice(1, -1), doppler_velocity=slice(1, -1))
 
     matched_response, matched_vdem = align_response_and_vdem(response, vdem)
 
@@ -511,9 +508,7 @@ def test_align_response_and_vdem_trims_both_outputs_to_overlap() -> None:
     xr.testing.assert_equal(matched_response.doppler_velocity, matched_vdem.doppler_velocity)
 
 
-def test_align_response_and_vdem_normalizes_equivalent_velocity_units() -> None:
-    response = fake_response()
-    vdem = fake_vdem()
+def test_align_response_and_vdem_normalizes_equivalent_velocity_units(response, vdem) -> None:
     velocity = xr.DataArray(
         vdem.doppler_velocity.values * 1000,
         dims="doppler_velocity",
@@ -528,9 +523,9 @@ def test_align_response_and_vdem_normalizes_equivalent_velocity_units() -> None:
     assert matched_vdem.sizes["doppler_velocity"] == vdem.sizes["doppler_velocity"]
 
 
-def test_align_response_and_vdem_preserves_inputs_lineage_and_laziness() -> None:
-    response = fake_response().assign_attrs(history=["response()"]).chunk({"logT": 2})
-    vdem = fake_vdem().assign_attrs(history=["vdem()"]).chunk({"logT": 2})
+def test_align_response_and_vdem_preserves_inputs_lineage_and_laziness(response, vdem) -> None:
+    response = response.assign_attrs(history=["response()"]).chunk({"logT": 2})
+    vdem = vdem.assign_attrs(history=["vdem()"]).chunk({"logT": 2})
     response_before = response.copy()
     vdem_before = vdem.copy()
 
@@ -546,9 +541,9 @@ def test_align_response_and_vdem_preserves_inputs_lineage_and_laziness() -> None
     assert matched_vdem.attrs["history"][-1].startswith("align_response_and_vdem(")
 
 
-def test_align_response_and_vdem_requires_coordinates() -> None:
+def test_align_response_and_vdem_requires_coordinates(response, vdem) -> None:
     with pytest.raises(ValueError, match=r"response\.logT is missing"):
-        align_response_and_vdem(fake_response().drop_vars("logT"), fake_vdem())
+        align_response_and_vdem(response.drop_vars("logT"), vdem)
 
 
 def test_save_spectral_response_validates_the_response_and_the_destination(tmp_path):
