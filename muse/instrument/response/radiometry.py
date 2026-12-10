@@ -229,30 +229,24 @@ def transform_response_units(
     defaults = DEFAULTS_MUSE if instrument_defaults is None else instrument_defaults
     suffix = detector.upper()
 
-    gain_on = _calibration(response, "gain", gain, u.electron / u.DN, wavelength, "response")
-    pair_energy_on = _calibration(response, "pair_energy", pair_energy, u.eV / u.electron, wavelength, "response")
+    on = {}
+    for name, value, unit in (("gain", gain, u.electron / u.DN), ("pair_energy", pair_energy, u.eV / u.electron)):
+        on[name] = _calibration(response, name, value, unit, wavelength, "response")
+        if on[name] is None:
+            if channel is None:
+                msg = "channel is required unless both gain and pair_energy are given"
+                raise ValueError(msg)
+            # Matched to the channels of its own table: the CI ones may hold different channels.
+            table = _required(defaults, f"{name}_{suffix}")
+            row = table.sel(channel=_channel_as_angstrom(channel, table["channel"], detector))
+            on[name] = xr.DataArray(row.data.to_value(unit))
+    gain_on, pair_energy_on = on["gain"], on["pair_energy"]
     stated = _stated(
         response,
         response[variable],
         {"gain": gain, "pair_energy": pair_energy},
         {"gain": gain_on if dn_steps else None, "pair_energy": pair_energy_on if electron_steps else None},
     )
-    if gain_on is None or pair_energy_on is None:
-        if channel is None:
-            msg = "channel is required unless both gain and pair_energy are given"
-            raise ValueError(msg)
-        # Only the tables a value comes from: the CI ones may hold different channels.
-        gains = _required(defaults, f"gain_{suffix}") if gain_on is None else None
-        pair_energies = _required(defaults, f"pair_energy_{suffix}") if pair_energy_on is None else None
-        channel_value = _channel_as_angstrom(channel, (pair_energies if gains is None else gains)["channel"], detector)
-        try:
-            if gain_on is None:
-                gain_on = xr.DataArray(gains.sel(channel=channel_value).data.to_value(u.electron / u.DN))
-            if pair_energy_on is None:
-                pair_energy_on = xr.DataArray(pair_energies.sel(channel=channel_value).data.to_value(u.eV / u.electron))
-        except KeyError:
-            msg = f"unsupported MUSE {detector.upper()} channel {channel}"
-            raise ValueError(msg) from None
     # For add_history, whose record read_response turns into a product's coordinates.
     gain = gain_on.values * u.electron / u.DN if gain is None else gain
     pair_energy = pair_energy_on.values * u.eV / u.electron if pair_energy is None else pair_energy
@@ -362,37 +356,26 @@ def transform_flux_units(
         )
         raise ValueError(msg)
     # Read only for the step that needs it: a spectrum in electrons has no use for a pair energy it lacks.
-    gain_on = (
-        _calibration(spectrum, "gain", gain, u.electron / u.DN, photon_wavelength, "spectrum") if dn_steps else None
-    )
-    pair_energy_on = (
-        _calibration(spectrum, "pair_energy", pair_energy, u.eV / u.electron, photon_wavelength, "spectrum")
-        if electron_steps
-        else None
-    )
-    stated = _stated(
-        spectrum,
-        spectrum.flux,
-        {"gain": gain, "pair_energy": pair_energy},
-        {"gain": gain_on, "pair_energy": pair_energy_on},
-    )
-    needs_gain, needs_pair_energy = bool(dn_steps) and gain_on is None, bool(electron_steps) and pair_energy_on is None
-    if needs_gain or needs_pair_energy:
-        if "channel" not in spectrum.coords:
-            msg = "spectrum has no channel coordinate to select the default calibration; pass gain and pair_energy"
-            raise ValueError(msg)
-        defaults = DEFAULTS_MUSE if instrument_defaults is None else instrument_defaults
-        try:
-            if needs_gain:
-                table = _required(defaults, f"gain_{detector.upper()}").sel(channel=spectrum.channel)
-                gain_on = xr.DataArray(table.data.to_value(u.electron / u.DN), dims=table.dims)
-            if needs_pair_energy:
-                table = _required(defaults, f"pair_energy_{detector.upper()}").sel(channel=spectrum.channel)
-                pair_energy_on = xr.DataArray(table.data.to_value(u.eV / u.electron), dims=table.dims)
-        except KeyError:
-            channels = np.unique(spectrum.channel.values).tolist()
-            msg = f"unsupported MUSE {detector.upper()} channel among {channels}"
-            raise ValueError(msg) from None
+    defaults = DEFAULTS_MUSE if instrument_defaults is None else instrument_defaults
+    on = {}
+    for name, value, unit, steps in (
+        ("gain", gain, u.electron / u.DN, dn_steps),
+        ("pair_energy", pair_energy, u.eV / u.electron, electron_steps),
+    ):
+        on[name] = _calibration(spectrum, name, value, unit, photon_wavelength, "spectrum") if steps else None
+        if steps and on[name] is None:
+            if "channel" not in spectrum.coords:
+                msg = "spectrum has no channel coordinate to select the default calibration; pass gain and pair_energy"
+                raise ValueError(msg)
+            try:
+                table = _required(defaults, f"{name}_{detector.upper()}").sel(channel=spectrum.channel)
+            except KeyError:
+                channels = np.unique(spectrum.channel.values).tolist()
+                msg = f"unsupported MUSE {detector.upper()} channel among {channels}"
+                raise ValueError(msg) from None
+            on[name] = xr.DataArray(table.data.to_value(unit), dims=table.dims)
+    gain_on, pair_energy_on = on["gain"], on["pair_energy"]
+    stated = _stated(spectrum, spectrum.flux, {"gain": gain, "pair_energy": pair_energy}, on)
 
     # Not read below: add_history stores from locals() the calibration that was used.
     if gain is None and gain_on is not None:
