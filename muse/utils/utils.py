@@ -483,15 +483,11 @@ def _to_zarr(dataset: xr.Dataset, destination: Path, **kwargs) -> None:
     try:
         store = staging / "store.zarr"
         dataset.to_zarr(store, **options)
-        try:
-            # Stored, not deflated: the chunks are compressed already.
-            with zipfile.ZipFile(destination, "w", compression=zipfile.ZIP_STORED) as archive:
-                for path in sorted(store.rglob("*")):
-                    if path.is_file():
-                        archive.write(path, path.relative_to(store).as_posix())
-        except BaseException:
-            destination.unlink(missing_ok=True)
-            raise
+        # Stored, not deflated: the chunks are compressed already. A partial zip goes with _write_atomically's staging.
+        with zipfile.ZipFile(destination, "w", compression=zipfile.ZIP_STORED) as archive:
+            for path in sorted(store.rglob("*")):
+                if path.is_file():
+                    archive.write(path, path.relative_to(store).as_posix())
         # Written in full, so no thread is still writing: no need for the wait of _remove.
         shutil.rmtree(staging)
     finally:
