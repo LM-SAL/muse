@@ -37,15 +37,13 @@ def _workers_in_this_process():
         yield
 
 
-def test_rejects_missing_density_and_pressure():
-    with pytest.raises(ValueError, match="Specify density or pressure"):
-        create_chianti_line_list(TEMPERATURE, wavelength_range=[170, 172] * u.AA)
-
-
-def test_rejects_both_density_and_pressure():
-    grid = [1e9] / u.cm**3
-    with pytest.raises(ValueError, match="mutually exclusive"):
-        create_chianti_line_list(TEMPERATURE, density=grid, pressure=grid, wavelength_range=[170, 172] * u.AA)
+@pytest.mark.parametrize(
+    ("plasma", "error"),
+    [({}, "Specify density or pressure"), ({"density": [1e9] / u.cm**3, "pressure": PRESSURE}, "mutually exclusive")],
+)
+def test_rejects_missing_or_both_density_and_pressure(plasma, error):
+    with pytest.raises(ValueError, match=error):
+        create_chianti_line_list(TEMPERATURE, wavelength_range=[170, 172] * u.AA, **plasma)
 
 
 @pytest.mark.parametrize(
@@ -184,10 +182,7 @@ try:
 except ImportError:  # pragma: no cover
     fiasco = None
 
-needs_fiasco_line_lists = pytest.mark.skipif(
-    fiasco is None or not hasattr(fiasco.IonCollection, "build_line_list"),
-    reason="fiasco with IonCollection.build_line_list is not installed",
-)
+needs_fiasco = pytest.mark.skipif(fiasco is None, reason="fiasco is not installed")
 
 
 @pytest.fixture
@@ -202,10 +197,9 @@ def controlled_ions(monkeypatch):
     """
 
     class Ion:
-        def __init__(self, name, temperature, *, abundance="controlled_abundance", **_kwargs) -> None:
+        def __init__(self, _name, temperature, *, abundance="controlled_abundance", **_kwargs) -> None:
             self.temperature = temperature.to(u.K)
             self.abundance = 1e-4
-            self._ion_name = name
             self.ion_name = "Fe 9"
             self.ion_name_roman = "Fe IX"
             self.atomic_number = 26
@@ -238,7 +232,7 @@ def controlled_ions(monkeypatch):
     monkeypatch.setattr(fiasco, "list_ions", lambda **_kwargs: ["Fe 9"])
 
 
-@needs_fiasco_line_lists
+@needs_fiasco
 @pytest.mark.usefixtures("controlled_ions")
 def test_fiasco_line_list_has_the_chianti_layout(temperature):
     pressure = [3e14, 1e15] * u.K / u.cm**3
@@ -278,7 +272,7 @@ def test_fiasco_line_list_has_the_chianti_layout(temperature):
     assert float(line_list.logT_peak.isel(pressure=0, transition=0)) == pytest.approx(6.0, abs=0.26)
 
 
-@needs_fiasco_line_lists
+@needs_fiasco
 @pytest.mark.usefixtures("controlled_ions")
 def test_fiasco_line_list_density_grid_and_range_units(temperature):
     density = [1e9] * u.cm**-3
@@ -292,7 +286,7 @@ def test_fiasco_line_list_density_grid_and_range_units(temperature):
     assert line_list.attrs["abundance"] == "sun_coronal_2021_chianti"
 
 
-@needs_fiasco_line_lists
+@needs_fiasco
 @pytest.mark.usefixtures("controlled_ions")
 def test_fiasco_line_list_rejects_bad_inputs(temperature, monkeypatch):
     pressure = [3e14] * u.K / u.cm**3
@@ -307,7 +301,7 @@ def test_fiasco_line_list_rejects_bad_inputs(temperature, monkeypatch):
         create_fiasco_line_list(temperature, pressure=pressure, wavelength_range=[170, 175] * u.AA)
 
 
-@pytest.mark.skipif(fiasco is None, reason="fiasco is not installed")
+@needs_fiasco
 def test_fiasco_line_list_refuses_a_fiasco_below_the_minimum_version(temperature, monkeypatch):
     monkeypatch.setattr(fiasco, "__version__", "0.8.3")
     with pytest.raises(ImportError, match=r"0\.9\.0 or later is required, found 0\.8\.3"):
