@@ -80,13 +80,11 @@ def _broadcast_plasma_grid(
 
 
 def _initialize_chianti() -> tuple[str, ModuleType]:
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", RuntimeWarning)
-        try:
-            import ChiantiPy
-        except ImportError:
-            msg = "ChiantiPy is required for this function, install it with `pip install muse[chianti]`"
-            raise ImportError(msg) from None
+    try:
+        import ChiantiPy
+    except ImportError:
+        msg = "ChiantiPy is required for this function, install it with `pip install muse[chianti]`"
+        raise ImportError(msg) from None
 
     xuvtop = os.environ.get("XUVTOP")
     if xuvtop is None:
@@ -163,8 +161,7 @@ def _map_ion_groups(function, ions: list, workers: int, *args, single_ions: bool
         msg = "joblib is required for workers != 1, install it with `pip install muse[fiasco]`"
         raise ImportError(msg) from None
     if single_ions:
-        # An ion without data has no n_levels.
-        groups = [[ion] for ion in sorted(ions, key=lambda ion: getattr(ion, "n_levels", 0), reverse=True)]
+        groups = [[ion] for ion in sorted(ions, key=lambda ion: ion.n_levels, reverse=True)]
     else:
         number_of_groups = min(workers, len(ions))
         groups = [list(ions[first::number_of_groups]) for first in range(number_of_groups)]
