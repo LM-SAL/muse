@@ -190,6 +190,14 @@ def test_continuum_response_rejects_bad_inputs():
         create_continuum_response(_continuum_cube(), np.array([170.0, 171.0]) * u.AA, effective_area=None)
     with pytest.raises(ValueError, match="spectral_response"):
         create_continuum_response(xr.Dataset(), np.array([170.0, 171.0]) * u.AA, effective_area=area)
+    for velocity, match in [(np.nan, "finite"), (np.inf, "finite"), ([[0.0]], "one-dimensional")]:
+        with pytest.raises(ValueError, match=f"doppler_velocity must .*{match}"):
+            create_continuum_response(
+                _continuum_cube(),
+                np.array([170.0, 171.0]) * u.AA,
+                effective_area=area,
+                doppler_velocity=velocity * u.km / u.s,
+            )
 
 
 def _fake_intensity(temperatures, wavelengths, scale):
