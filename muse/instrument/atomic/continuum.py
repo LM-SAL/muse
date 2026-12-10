@@ -83,9 +83,7 @@ def create_chianti_continuum(
     import ChiantiPy.tools.data as chdata
     import ChiantiPy.tools.io as chio
 
-    temperature_broadcast, density_broadcast, plasma_coords = _broadcast_plasma_grid(
-        temperature, plasma_grid, by_density=density is not None
-    )
+    temperature_broadcast, density_broadcast, plasma_coords = _broadcast_plasma_grid(temperature, plasma_grid)
     temperatures = np.asarray(temperature.data, dtype=float).reshape(-1)
     # ChiantiPy mishandles a one-element temperature grid: evaluate it twice and keep one row.
     chianti_temperatures = np.repeat(temperatures, 2) if temperatures.size == 1 else temperatures
@@ -202,9 +200,7 @@ def create_fiasco_continuum(
         temperature, density, pressure, wavelength_grid
     )
     fiasco = _import_fiasco()
-    temperature_broadcast, density_broadcast, plasma_coords = _broadcast_plasma_grid(
-        temperature, plasma_grid, by_density=density is not None
-    )
+    temperature_broadcast, density_broadcast, plasma_coords = _broadcast_plasma_grid(temperature, plasma_grid)
     temperatures = np.asarray(temperature.data, dtype=float).reshape(-1) * u.K
     wavelengths = wavelength_grid * u.AA
     densities = np.asarray(density_broadcast.transpose(..., "logT"), dtype=float)

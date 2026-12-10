@@ -95,9 +95,7 @@ def create_chianti_line_list(
 
     chiantipy_version, ch = _initialize_chianti()
 
-    temperature_broadcast, density_broadcast, plasma_coords = _broadcast_plasma_grid(
-        temperature, plasma_grid, by_density=density is not None
-    )
+    temperature_broadcast, density_broadcast, plasma_coords = _broadcast_plasma_grid(temperature, plasma_grid)
     temperature_flat = temperature_broadcast.data.reshape(-1)
     density_flat = density_broadcast.data.reshape(-1)
 
@@ -346,9 +344,7 @@ def create_fiasco_line_list(
         raise ValueError(msg)
     fiasco = _import_fiasco()
 
-    temperature_broadcast, density_broadcast, plasma_coords = _broadcast_plasma_grid(
-        temperature, plasma_grid, by_density=density is not None
-    )
+    temperature_broadcast, density_broadcast, plasma_coords = _broadcast_plasma_grid(temperature, plasma_grid)
     temperature_flat = temperature_broadcast.data.reshape(-1) * u.K
     density_flat = density_broadcast.data.reshape(-1) * u.cm**-3
     ion_kwargs = _fiasco_ion_kwargs(abundance, hdf5_dbase_root)

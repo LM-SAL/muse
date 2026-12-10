@@ -62,15 +62,15 @@ def _validate_grid(values: u.Quantity, name: str, unit: u.UnitBase, dimension: s
 
 
 def _broadcast_plasma_grid(
-    temperature: xr.DataArray, plasma_grid: xr.DataArray, *, by_density: bool
+    temperature: xr.DataArray, plasma_grid: xr.DataArray
 ) -> tuple[xr.DataArray, xr.DataArray, dict[str, tuple]]:
     """
     Temperature and density on the full grid, and the plasma coordinate: ``logD``
     (``log10(density)``) for a density grid, else the pressure, with density ``pressure
     / temperature``.
     """
-    if by_density:
-        plasma_grid = plasma_grid.rename({plasma_grid.dims[0]: "logD"})
+    if plasma_grid.dims == ("density",):
+        plasma_grid = plasma_grid.rename(density="logD")
         temperature_broadcast, density_broadcast = xr.broadcast(temperature, plasma_grid)
         logD = ("logD", np.log10(plasma_grid.data), {"units": str(u.dex(u.cm**-3))})
         return temperature_broadcast, density_broadcast, {"logD": logD}
