@@ -8,7 +8,8 @@ __all__ = ["format_docstring"]
 def format_docstring[F: Callable](defaults_name: str, /, **param_to_field: str) -> Callable[[F], F]:
     """
     Decorator that fills ``{placeholders}`` in a docstring with fields of a defaults
-    object: the attribute path and the value at import time.
+    object: the attribute path, linked to the field on the defaults class, and the value
+    at import time.
 
     Parameters
     ----------
