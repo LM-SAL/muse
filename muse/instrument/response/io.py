@@ -31,7 +31,10 @@ __all__ = [
     "save_spectral_response",
 ]
 
-_DEFAULT_RESPONSE_CHUNKS = {"line": 1, "doppler_velocity": 20, "logT": 1, "pressure": 1, "abundance": 1}
+# -1: whole slit and pixel planes.
+_RESPONSE_CHUNKS = {"line": 1, "doppler_velocity": 20, "logT": 1, "pressure": 1, "abundance": 1} | dict.fromkeys(
+    ("slit", "detector_x_pixel"), -1
+)
 _NETCDF_SUFFIXES = {".nc", ".ncdf", ".netcdf"}
 # A zarr store as a directory, or packed into one zip file.
 _ZARR_SUFFIXES = {".zarr", ".zip"}
@@ -58,7 +61,8 @@ def save_response(response: xr.Dataset, response_file: str | Path) -> None:
     """
     _validate_response(response, "response")
     response_file = _check_destination(response_file)
-    chunked = response.drop_encoding().chunk(_response_chunks(response))
+    chunks = {name: size for name, size in _RESPONSE_CHUNKS.items() if name in response.dims}
+    chunked = response.drop_encoding().chunk(chunks)
     _write_atomically(response_file, lambda staging: _write_chunked(chunked, staging, "detector_response"))
 
 
@@ -90,18 +94,6 @@ def _write_chunked(chunked: xr.Dataset, response_file: Path, variable: str) -> N
     chunked.to_netcdf(
         response_file, encoding={variable: {"chunksizes": chunksizes, "zlib": True, "complevel": 1, "shuffle": True}}
     )
-
-
-def _response_chunks(response: xr.Dataset) -> dict[str, int]:
-    chunks = {
-        name: min(size, response.sizes[name])
-        for name, size in _DEFAULT_RESPONSE_CHUNKS.items()
-        if name in response.dims
-    }
-    for name in ("slit", "detector_x_pixel"):
-        if name in response.dims:
-            chunks[name] = response.sizes[name]
-    return chunks
 
 
 def _validate_response(response: xr.Dataset, label: str) -> None:
