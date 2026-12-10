@@ -233,18 +233,6 @@ def _written_in_full(value: object) -> str:
     return repr(_instrument_defaults_label(value) if isinstance(value, InstrumentDefaults) else value)
 
 
-def _touch_attrs(ds: xr.Dataset | xr.DataArray, now: str) -> None:
-    """
-    Stamp the creation date and muse version the first time, the modification date
-    after.
-    """
-    if "date_created" in ds.attrs:
-        ds.attrs["date_modified"] = now
-    else:
-        ds.attrs["date_created"] = now
-        ds.attrs["muse_version"] = _version
-
-
 def _entry_value(value: object) -> str:
     """
     One input as a history entry writes it, unit included.
@@ -375,8 +363,10 @@ def add_history(
         _inherit_history(ds, source)
     ds.attrs["history"] = [*_history_entries(ds.attrs.get("history")), history_entry]
     # A reader returns the provenance of its file: dating the read would claim the product.
-    if not reading:
-        _touch_attrs(ds, now)
+    if not reading and "date_created" in ds.attrs:
+        ds.attrs["date_modified"] = now
+    elif not reading:
+        ds.attrs.update(date_created=now, muse_version=_version)
 
 
 def update_attrs(
