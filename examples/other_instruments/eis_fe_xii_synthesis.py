@@ -9,13 +9,12 @@ Here we will synthesize an EIS Fe XII 195 Å raster from the VDEM of the
 
 import matplotlib.pyplot as plt
 import numpy as np
-import xarray as xr
 from matplotlib import colors
 
 import astropy.units as u
 
 from muse.data import fetch_example_data, open_example_dataset
-from muse.instrument import create_spectral_response
+from muse.instrument import create_effective_area, create_spectral_response
 from muse.synthesis import calculate_moments, vdem_synthesis, wavelength_to_doppler
 
 ##############################################################################
@@ -38,13 +37,8 @@ line_list = line_list.assign_coords(logT=vdem.logT)
 dispersion = 0.0223 * u.AA
 instrumental_fwhm = 0.056 * u.AA
 # Pre-flight SW-band effective area (no in-flight sensitivity decay).
-ea_table = np.loadtxt(fetch_example_data("EIS_EffArea_B.005"))
-effective_area = xr.DataArray(
-    ea_table[:, 1],
-    dims="wavelength",
-    coords={"wavelength": ("wavelength", ea_table[:, 0], {"units": str(u.AA)})},
-    attrs={"units": str(u.cm**2)},
-)
+wavelength, area = np.loadtxt(fetch_example_data("EIS_EffArea_B.005"), unpack=True)
+effective_area = create_effective_area(area * u.cm**2, wavelength * u.AA, channel=195 * u.AA)
 response = create_spectral_response(
     line_list,
     np.arange(194.5, 195.7, dispersion.to_value(u.AA)) * u.AA,
