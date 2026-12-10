@@ -1,6 +1,5 @@
 import os
 import warnings
-import contextlib
 from types import SimpleNamespace
 from pathlib import Path
 
@@ -21,20 +20,8 @@ from muse.instrument.atomic.linelist import (
 )
 from muse.tests.helpers import fake_effective_area, fake_line_list
 
-try:
-    import joblib
-except ImportError:  # pragma: no cover
-    joblib = None
-
 TEMPERATURE = [1e6] * u.K
 PRESSURE = [3e15] * u.K / u.cm**3
-
-
-@pytest.fixture(autouse=True)
-def _workers_in_this_process():
-    # no worker processes in the tests: joblib runs the groups one after the other here
-    with contextlib.nullcontext() if joblib is None else joblib.parallel_config(backend="sequential"):
-        yield
 
 
 @pytest.mark.parametrize(
@@ -280,17 +267,18 @@ def _levels_of(group):
 
 
 def test_map_ion_groups_hands_out_single_ions_with_the_most_levels_first():
-    pytest.importorskip("joblib")
+    joblib = pytest.importorskip("joblib")
     # A free worker takes the next ion, so the costly ones spread out; an ion without data has no levels.
     ions = [SimpleNamespace(n_levels=levels) for levels in (3, 0, 40, 7)]
 
-    assert linelist._map_ion_groups(_levels_of, ions, 2, single_ions=True) == [[40], [7], [3], [0]]
+    with joblib.parallel_config(backend="sequential"):
+        assert linelist._map_ion_groups(_levels_of, ions, 2, single_ions=True) == [[40], [7], [3], [0]]
 
 
 @pytest.mark.chianti
 def test_fiasco_line_list_is_the_same_for_any_number_of_workers():
     fiasco = pytest.importorskip("fiasco")
-    pytest.importorskip("joblib")
+    joblib = pytest.importorskip("joblib")
     if not Path(fiasco.defaults["hdf5_dbase_root"]).is_file():
         pytest.skip("fiasco's HDF5 database is not available")
     kwargs = {
@@ -317,12 +305,13 @@ def test_map_ion_groups_rejects_a_worker_count_below_one():
 
 
 def test_map_ion_groups_counts_the_allocation_not_the_machine(monkeypatch):
-    pytest.importorskip("joblib")
+    joblib = pytest.importorskip("joblib")
     monkeypatch.setattr(os, "process_cpu_count", lambda: 2)
     monkeypatch.setattr(os, "cpu_count", lambda: 64)
     # Two groups, as the two usable CPUs give (the machine's 64 would give five), every second
     # ion to each, as neighbors are the ions of one element.
-    assert sorted(linelist._map_ion_groups(_group_plus, [1, 2, 3, 4, 5], -1, 10)) == [[11, 13, 15], [12, 14]]
+    with joblib.parallel_config(backend="sequential"):
+        assert sorted(linelist._map_ion_groups(_group_plus, [1, 2, 3, 4, 5], -1, 10)) == [[11, 13, 15], [12, 14]]
 
 
 def _he_fe_line_list():
