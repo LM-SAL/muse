@@ -138,7 +138,6 @@ def _chain_conversion(
 
 
 @format_docstring(
-    "DEFAULTS_MUSE",
     pixel_width_sg="pixel_width_SG",
     pixel_height_sg="pixel_height_SG",
     pixel_width_ci="pixel_width_CI",

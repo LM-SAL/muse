@@ -151,7 +151,6 @@ def _quarter_turn(vdem: xr.Dataset) -> xr.Dataset:
 
 
 @format_docstring(
-    "DEFAULTS_MUSE",
     pixel_width="pixel_width_SG",
     pixel_height="pixel_height_SG",
     number_of_slits="number_of_slits_SG",
@@ -294,7 +293,6 @@ def match_fov(
 
 
 @format_docstring(
-    "DEFAULTS_MUSE",
     number_of_slits="number_of_slits_SG",
     steps_per_raster="steps_per_raster_SG",
 )
