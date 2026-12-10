@@ -79,19 +79,17 @@ def _data_array(unit=None):
     return converters.optional(to_unit)
 
 
-def _optional_int(value, attribute):
+def _integer(value, attribute):
     """
     Converter: accept integer values, including numpy integer scalars, but reject bools.
     """
-    if value is None:
-        return None
     if isinstance(value, bool) or not isinstance(value, numbers.Integral):
         msg = f"{attribute.name} must be an integer, not {type(value).__name__}"
         raise TypeError(msg)
     return int(value)
 
 
-_int_converter = Converter(_optional_int, takes_field=True)
+_int_converter = converters.optional(Converter(_integer, takes_field=True))
 
 
 def _frozen_lines(value):
@@ -280,13 +278,11 @@ class InstrumentDefaults:
     """
 
     def __repr__(self) -> str:
-        lines = []
-        for attribute in fields(type(self)):
-            value = getattr(self, attribute.name)
-            if value is None:
-                continue
-            text = "\n        ".join(repr(value).splitlines())
-            lines.append(f"    {attribute.name}={text},")
+        lines = [
+            f"    {a.name}=" + "\n        ".join(repr(value).splitlines()) + ","
+            for a in fields(type(self))
+            if (value := getattr(self, a.name)) is not None
+        ]
         return f"{type(self).__name__}(\n" + "\n".join(lines) + "\n)"
 
     def __attrs_post_init__(self):
