@@ -81,10 +81,8 @@ temperature_sensitivity = (
     response.spectral_response.isel(pressure=0).sel(doppler_velocity=0).sum(dim="wavelength_bin", keep_attrs=True)
 )
 fig, ax = plt.subplots()
-for line in temperature_sensitivity.line.values:
-    temperature_sensitivity.sel(line=line).plot(ax=ax, label=str(line))
+temperature_sensitivity.plot.line(ax=ax, x="logT", hue="line")
 ax.set_title("EIS Fe XII temperature sensitivity")
-ax.legend()
 
 ##############################################################################
 # The Fe X 174.531/175.263 Å line list is on an electron-density (``logD``)
