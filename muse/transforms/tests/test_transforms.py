@@ -134,33 +134,24 @@ def test_match_fov_keeps_dask_inputs_lazy(vdem_offgrid) -> None:
 
 
 @pytest.mark.parametrize("fraction", [1 / 4, 1 / 2])  # the whole-factor branch, then the oversampled one
-def test_match_fov_averages_rows_into_pixels(fraction) -> None:
-    # 40 rows fill a whole number of pixels at both fractions.
-    y = np.arange(40) * fraction * DEFAULTS_MUSE.pixel_height_SG.value
-    alternating = xr.Dataset(
-        {"vdem": (("y", "x"), (np.arange(40) % 2.0)[:, np.newaxis])},
-        coords={"x": ("x", [0.0], {"units": "arcsec"}), "y": ("y", y, {"units": "arcsec"})},
-    )
-
-    out = match_fov(alternating, extent="keep").vdem.values
-    # Pixel 0, centred on the first row, reaches half a pixel before it, and takes its value.
-    assert out[0, 0] == 0.0
-    np.testing.assert_allclose(out[1:], 0.5)
-
-
-@pytest.mark.parametrize("fraction", [1 / 4, 1 / 2])  # the whole-factor branch, then the oversampled one
-def test_match_fov_keeps_the_flux_of_a_field_inside_the_pixels(fraction) -> None:
-    # 41 rows span 10 or 20 pixels; the emission is far from the ends.
+def test_match_fov_averages_rows_into_pixels_and_keeps_the_flux(fraction) -> None:
+    # 41 rows span 10 or 20 pixels; the compact emission is far from the ends.
     pixel = DEFAULTS_MUSE.pixel_height_SG.value
     y = np.arange(41) * fraction * pixel
-    compact = xr.Dataset(
-        {"vdem": (("y", "x"), np.exp(-(((y - y.mean()) / (0.7 * pixel)) ** 2))[:, np.newaxis])},
+    rows = xr.Dataset(
+        {
+            "alternating": (("y", "x"), (np.arange(41) % 2.0)[:, np.newaxis]),
+            "compact": (("y", "x"), np.exp(-(((y - y.mean()) / (0.7 * pixel)) ** 2))[:, np.newaxis]),
+        },
         coords={"x": ("x", [0.0], {"units": "arcsec"}), "y": ("y", y, {"units": "arcsec"})},
     )
 
-    out = match_fov(compact, extent="keep")
+    out = match_fov(rows, extent="keep")
 
-    assert float(out.vdem.sum()) * pixel == pytest.approx(float(compact.vdem.sum()) * fraction * pixel, rel=1e-12)
+    # Pixel 0, centred on the first row, reaches half a pixel before it, and takes its value.
+    assert out.alternating.values[0, 0] == 0.0
+    np.testing.assert_allclose(out.alternating.values[1:], 0.5)
+    assert float(out.compact.sum()) == pytest.approx(float(rows.compact.sum()) * fraction, rel=1e-12)
 
 
 @pytest.mark.parametrize("stretch", [1.003, 0.997])  # coarser than the pixels, so interpolated; finer, so averaged
@@ -340,15 +331,7 @@ def test_reshape_slit_step_to_x_requires_slit_and_step(vdem) -> None:
         reshape_slit_step_to_x(vdem)
 
 
-def test_match_fov_requires_coordinate_units(vdem) -> None:
-    bad_vdem = vdem.copy(deep=True)
-    del bad_vdem.x.attrs["units"]
+@pytest.mark.parametrize("function", [match_fov, reshape_x_to_slit_step])
+def test_x_coordinate_must_define_units(vdem, function) -> None:
     with pytest.raises(ValueError, match="x coordinate must define units"):
-        match_fov(bad_vdem)
-
-
-def test_reshape_x_to_slit_step_requires_x_units(vdem) -> None:
-    bad_vdem = vdem.copy(deep=True)
-    del bad_vdem.x.attrs["units"]
-    with pytest.raises(ValueError, match="x coordinate must define units"):
-        reshape_x_to_slit_step(bad_vdem)
+        function(vdem.assign_coords(x=vdem.x.values))  # a bare array drops the units
