@@ -176,8 +176,9 @@ def create_spectral_response(
     else:
         line_centers = line_list["wavelength"]
 
-    atomic_mass = _atomic_mass_from_atomic_number(line_list.atomic_number, pt.elements, atomic_mass_unit)
-    thermal_velocity = np.sqrt(boltzmann * 10**line_list.logT / atomic_mass)
+    masses = [pt.elements[int(z)].mass for z in line_list.atomic_number.values.ravel()]
+    atomic_mass = line_list.atomic_number.copy(data=np.reshape(masses, line_list.atomic_number.shape))
+    thermal_velocity = np.sqrt(boltzmann * 10**line_list.logT / (atomic_mass * atomic_mass_unit))
     thermal_line_width = line_centers * thermal_velocity / speed_of_light_ms
     line_widths_squared = thermal_line_width**2 + instrumental_sigma**2
     if nonthermal_velocity is not None:
@@ -440,13 +441,6 @@ def _validate_main_lines(line_names: tuple[str, ...], main_lines: Sequence[str])
         msg = f"main_lines not found in line_list.full_name: {', '.join(missing)}"
         raise ValueError(msg)
     return main_lines
-
-
-def _atomic_mass_from_atomic_number(atomic_number: xr.DataArray, elements, atomic_mass_unit: float) -> xr.DataArray:
-    atomic_mass = atomic_number.copy()
-    masses = np.array([elements[int(value)].mass for value in atomic_mass.data.reshape(-1)])
-    atomic_mass.data = masses.reshape(atomic_mass.shape) * atomic_mass_unit
-    return atomic_mass
 
 
 def _summed_gaussians(
