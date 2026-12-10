@@ -13,6 +13,7 @@ from muse.instrument import align_response_and_vdem
 from muse.instrument.response import io
 from muse.instrument.response.io import read_response, read_responses, save_response, save_spectral_response
 from muse.tests.helpers import fake_response, fake_response_file_contents
+from muse.utils.utils import _open_dataset_file
 
 pytestmark = [
     pytest.mark.filterwarnings("ignore::zarr.errors.UnstableSpecificationWarning"),
@@ -30,12 +31,6 @@ def _write(ds: xr.Dataset, path, fmt: str) -> str:
     return str(path)
 
 
-def _open(path, fmt: str) -> xr.Dataset:
-    if fmt == "zarr":
-        return xr.open_zarr(path, consolidated=False)
-    return xr.open_dataset(path)
-
-
 def _small_response() -> xr.Dataset:
     response = fake_response().isel(line=slice(0, 2), logT=slice(0, 3), slit=slice(0, 4))
     return response.assign_attrs(
@@ -51,7 +46,7 @@ def test_save_response_roundtrip_uses_default_chunks(tmp_path, fmt) -> None:
 
     save_response(response, path)
 
-    with _open(path, fmt) as source:
+    with _open_dataset_file(path) as source:
         encoding = source.detector_response.encoding
         chunks = encoding["chunks" if fmt == "zarr" else "chunksizes"]
         if fmt == "zarr":

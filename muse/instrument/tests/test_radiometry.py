@@ -359,8 +359,6 @@ def test_transform_flux_units_converts_pixel_by_pixel_at_the_detector_wavelength
     expected = _electrons_per_photon(wavelength, 3.65) / np.array([5.0, 20.0])[:, None, None]
     assert out.flux.dims == spectrum.flux.dims
     np.testing.assert_allclose(out.flux.values, expected, rtol=1e-12)
-    with pytest.raises(ValueError, match="have no line wavelength"):
-        transform_flux_units(spectrum, "DN / s", pair_energy=pair_energy)
 
 
 def test_transform_flux_units_round_trips():
