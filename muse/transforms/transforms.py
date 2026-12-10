@@ -34,8 +34,6 @@ def _spacing_matches(coord: xr.DataArray, to_arcsec: float, pixel_arcsec: float)
     """
     Whether value ``k`` of ``coord`` is its first plus ``k * pixel_arcsec``, up to the
     float32 round-off of its labels.
-
-    Returns `False` for a size-1 axis, whose spacing cannot be measured.
     """
     if coord.size < 2:
         return False
