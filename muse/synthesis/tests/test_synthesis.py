@@ -168,17 +168,19 @@ def test_vdem_synthesis_torch_in_chunks_matches_one_product(response, raster, mo
         )
 
 
+# Five rows of 192 bytes and a response of 1152 bytes, for the torch_einsum_chunks tests.
+VDEM, DETECTOR_RESPONSE = map(np.random.default_rng(0).random, ((3, 4, 5), (2, 3, 4, 6)))
+SUBSCRIPTS = ([0, 1, 2], [3, 0, 1, 4], [2, 3, 4])
+
+
 def test_torch_einsum_chunks_are_the_product_of_torch_einsum_left_on_the_device() -> None:
     """
     For a caller that reduces the product where it is made: each a tensor, and a row at
     a time under a ``max_bytes`` below one row, as a chunk is never less.
     """
     torch = pytest.importorskip("torch")
-    rng = np.random.default_rng(0)
-    vdem, detector_response = rng.random((3, 4, 5)), rng.random((2, 3, 4, 6))
-    subscripts = ([0, 1, 2], [3, 0, 1, 4], [2, 3, 4])
-    expected = _backends.torch_einsum(vdem, detector_response, *subscripts)
-    shape, chunks = _backends.torch_einsum_chunks(vdem, detector_response, *subscripts, max_bytes=1)
+    expected = _backends.torch_einsum(VDEM, DETECTOR_RESPONSE, *SUBSCRIPTS)
+    shape, chunks = _backends.torch_einsum_chunks(VDEM, DETECTOR_RESPONSE, *SUBSCRIPTS, max_bytes=1)
     chunks = list(chunks)
     assert shape == expected.shape
     assert [index[0] for index, _ in chunks] == [slice(row, row + 1) for row in range(5)]
@@ -200,10 +202,7 @@ def test_torch_einsum_chunks_let_go_of_each_chunk_before_making_the_next(monkeyp
         return product
 
     monkeypatch.setattr(torch, "einsum", tracked_einsum)
-    rng = np.random.default_rng(0)
-    _, chunks = _backends.torch_einsum_chunks(
-        rng.random((3, 4, 5)), rng.random((2, 3, 4, 6)), [0, 1, 2], [3, 0, 1, 4], [2, 3, 4], max_bytes=1
-    )
+    _, chunks = _backends.torch_einsum_chunks(VDEM, DETECTOR_RESPONSE, *SUBSCRIPTS, max_bytes=1)
     for _index, chunk in chunks:
         del chunk
     assert alive == [0] * 5
@@ -231,15 +230,12 @@ def test_torch_einsum_chunks_do_not_follow_the_free_memory(device, pretend, monk
         _pretend_accelerator(monkeypatch, torch)
     elif device == "cuda" and not torch.cuda.is_available():
         pytest.skip("CUDA is not available")
-    rng = np.random.default_rng(0)
-    vdem, detector_response = rng.random((3, 4, 5)), rng.random((2, 3, 4, 6))
-    subscripts = ([0, 1, 2], [3, 0, 1, 4], [2, 3, 4])
     monkeypatch.setattr(_backends, "_CHUNK_BYTES", 3 * 192)  # three of the five rows of 192 bytes
     cuts = []
     # Even half of 4096 bytes holds four rows next to the response of 1152: sized by it, they would be cut there.
     for free in (4096, 10**12):
         monkeypatch.setattr(_backends, "_available_memory_bytes", lambda _device, free=free: free)
-        _, chunks = _backends.torch_einsum_chunks(vdem, detector_response, *subscripts, device, host=True)
+        _, chunks = _backends.torch_einsum_chunks(VDEM, DETECTOR_RESPONSE, *SUBSCRIPTS, device, host=True)
         cuts.append([index[0] for index, _ in chunks])
     assert cuts[0] == cuts[1] == [slice(0, 3), slice(3, 5)]
     assert "may differ" not in caplog.text
@@ -251,13 +247,11 @@ def test_torch_einsum_chunks_on_the_cpu_keep_within_half_the_free_host_memory(mo
     with no memory free, as the host pages rather than failing.
     """
     pytest.importorskip("torch")
-    rng = np.random.default_rng(0)
-    vdem, detector_response = rng.random((3, 4, 5)), rng.random((2, 3, 4, 6))
     # Five rows of 192 bytes and a response of 1152 bytes: two rows, and none.
     for free, starts, rows in ((2 * (2 * 192 + 1152), [0, 2, 4], 2), (1, [0, 1, 2, 3, 4], 1)):
         monkeypatch.setattr(_backends, "_available_memory_bytes", lambda _device, free=free: free)
         caplog.clear()
-        _, chunks = _backends.torch_einsum_chunks(vdem, detector_response, [0, 1, 2], [3, 0, 1, 4], [2, 3, 4])
+        _, chunks = _backends.torch_einsum_chunks(VDEM, DETECTOR_RESPONSE, *SUBSCRIPTS)
         assert [index[0].start for index, _ in chunks] == starts
         assert [record.levelname for record in caplog.records if "may differ" in record.getMessage()] == ["WARNING"]
         assert f"it runs in chunks of {rows} rows" in caplog.text
@@ -279,16 +273,13 @@ def test_torch_einsum_chunks_on_a_full_accelerator_fall_back_to_smaller_chunks_w
     below it.
     """
     _pretend_accelerator(monkeypatch, pytest.importorskip("torch"))
-    rng = np.random.default_rng(0)
-    vdem, detector_response = rng.random((3, 4, 5)), rng.random((2, 3, 4, 6))
-    subscripts = ([0, 1, 2], [3, 0, 1, 4], [2, 3, 4])
-    expected = np.einsum(vdem, subscripts[0], detector_response, subscripts[1], subscripts[2])
+    expected = np.einsum(VDEM, SUBSCRIPTS[0], DETECTOR_RESPONSE, SUBSCRIPTS[1], SUBSCRIPTS[2])
     # Five rows of 192 bytes and a response of 1152 bytes: room for two rows, then one, then none.
     for rows, starts in ((2, [0, 2, 4]), (1, [0, 1, 2, 3, 4])):
         free = margin * (rows * 192 + 1152)
         monkeypatch.setattr(_backends, "_available_memory_bytes", lambda _device, free=free: free)
         caplog.clear()
-        _, chunks = _backends.torch_einsum_chunks(vdem, detector_response, *subscripts, device, host=True)
+        _, chunks = _backends.torch_einsum_chunks(VDEM, DETECTOR_RESPONSE, *SUBSCRIPTS, device, host=True)
         chunks = list(chunks)
         assert [index[0].start for index, _ in chunks] == starts
         np.testing.assert_allclose(np.concatenate([chunk for _, chunk in chunks]), expected, rtol=1e-6)
@@ -297,7 +288,7 @@ def test_torch_einsum_chunks_on_a_full_accelerator_fall_back_to_smaller_chunks_w
         assert f"it runs in chunks of {rows} rows" in caplog.text
     monkeypatch.setattr(_backends, "_available_memory_bytes", lambda _device: margin * (192 + 1152) - 1)
     with pytest.raises(MemoryError, match="does not fit next to the response"):
-        _backends.torch_einsum_chunks(vdem, detector_response, *subscripts, device, host=True)
+        _backends.torch_einsum_chunks(VDEM, DETECTOR_RESPONSE, *SUBSCRIPTS, device, host=True)
 
 
 @pytest.mark.skipif(not _mps_available(), reason="no MPS device")
