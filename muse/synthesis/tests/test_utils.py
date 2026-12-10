@@ -9,12 +9,6 @@ import muse.synthesis.utils as synthesis_utils
 from muse.synthesis.synthesis import vdem_synthesis
 
 
-def _spectrum(response, raster):
-    # Keep slit so detector_wavelength survives, then add the Doppler coordinate moments require.
-    spectrum = vdem_synthesis(raster, response, sum_over=("logT", "doppler_velocity"))
-    return synthesis_utils.wavelength_to_doppler(spectrum)
-
-
 def _tiny_response():
     line_wavelength = np.array([108.355, 171.073])
     detector_wavelength = np.array([[108.0, 108.355, 108.7], [170.6, 171.073, 171.5]])
@@ -98,18 +92,14 @@ def test_wavelength_to_doppler_normalizes_units() -> None:
 def test_moments_pipeline_keeps_dask_inputs_lazy(response, raster) -> None:
     # Spectra opened with chunks="auto" (see example 06) must stay lazy through
     # wavelength_to_doppler and calculate_moments and match the eager results.
-    eager_moments = synthesis_utils.calculate_moments(
-        _spectrum(response.assign_attrs(history=["read_response()"]), raster)
-    )
-    lazy_spectrum = synthesis_utils.wavelength_to_doppler(
-        vdem_synthesis(
-            raster.chunk({"logT": 4}),
-            response,
-            sum_over=("logT", "doppler_velocity"),
+    def moments(vdem):
+        # Keep slit so detector_wavelength survives for wavelength_to_doppler.
+        spectrum = vdem_synthesis(
+            vdem, response.assign_attrs(history=["read_response()"]), sum_over=("logT", "doppler_velocity")
         )
-    )
+        return synthesis_utils.calculate_moments(synthesis_utils.wavelength_to_doppler(spectrum))
 
-    lazy_moments = synthesis_utils.calculate_moments(lazy_spectrum)
+    eager_moments, lazy_moments = moments(raster), moments(raster.chunk({"logT": 4}))
     assert u.Unit(eager_moments["1st"].attrs["units"]) == u.Unit(eager_moments["2nd"].attrs["units"]) == u.km / u.s
     assert u.Unit(eager_moments["0th"].attrs["units"]) == u.ph / u.s
     # the lineage of the raster and of the response, then each call
