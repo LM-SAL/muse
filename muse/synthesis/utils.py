@@ -503,17 +503,6 @@ def doppler_to_wavelength(data: xr.Dataset, *, doppler_name: str = "detector_dop
     return result
 
 
-def _time_base(unit: u.UnitBase) -> u.UnitBase | None:
-    """
-    The time unit in the denominator of ``unit``, e.g. ``s`` for ``ph / s``, or `None`
-    when ``unit`` is not a rate.
-    """
-    for base, power in zip(unit.bases, unit.powers, strict=True):
-        if base.physical_type == "time" and power == -1:
-            return base
-    return None
-
-
 @u.quantity_input(exposure_time=u.s)
 def apply_exposure_time(spectrum: xr.Dataset, exposure_time: u.Quantity) -> xr.Dataset:
     """
@@ -543,7 +532,9 @@ def apply_exposure_time(spectrum: xr.Dataset, exposure_time: u.Quantity) -> xr.D
     if "exposure_time" in spectrum.variables:
         msg = "spectrum already has an exposure time applied; call remove_exposure_time first"
         raise ValueError(msg)
-    time_base = _time_base(flux_unit)
+    # The time unit in the denominator, e.g. s for ph / s; None when the flux is not a rate.
+    rate = zip(flux_unit.bases, flux_unit.powers, strict=True)
+    time_base = next((base for base, power in rate if base.physical_type == "time" and power == -1), None)
     if time_base is None:
         msg = f"spectrum.flux is in {flux_unit}, which is not a rate: its unit must be per unit time, such as 'ph / s'"
         raise ValueError(msg)
