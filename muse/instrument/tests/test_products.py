@@ -528,28 +528,17 @@ def test_a_resumed_call_keeps_only_products_made_with_its_settings(inputs, tmp_p
 
 
 @pytest.mark.usefixtures("line_list_calls")
-def test_a_resumed_call_keeps_only_products_of_a_line_list_over_its_range(inputs, tmp_path):
+def test_a_resumed_call_keeps_only_products_of_a_line_list_over_its_range(inputs, tmp_path, monkeypatch):
     options = {"include_continuum": False, "skip_existing": True}
     first = _ci(inputs, tmp_path, **options)
-    written = [(path.stat().st_ino, path.stat().st_mtime_ns) for path in first]
-    assert _ci(inputs, tmp_path, **options) == first
-    # Kept as they are, not written again.
-    assert [(path.stat().st_ino, path.stat().st_mtime_ns) for path in first] == written
-    # The default range spans the call's files, and a cube may take lines off its curve.
-    wider = [inputs["area"], _area_file(tmp_path / "other", channel=195, wavelength=(185.0, 205.0))]
-
-    with pytest.raises(ValueError, match="made with other settings than this call's"):
-        _ci(inputs, tmp_path, effective_area_files=wider, **options)
-
-
-@pytest.mark.usefixtures("line_list_calls")
-def test_resuming_ci_checks_the_physical_wavelength_limits(inputs, tmp_path, monkeypatch):
-    options = {"include_continuum": False, "skip_existing": True}
-    first = _ci(inputs, tmp_path, **options)
+    # Kept as they are, not written again: the default range in another unit is the same range.
     monkeypatch.setattr(products_module, "_write_ci_products", _not_called)
     assert _ci(inputs, tmp_path, line_list_wavelength_range=[15, 19.2] * u.nm, **options) == first
-    with pytest.raises(ValueError, match="made with other settings"):
-        _ci(inputs, tmp_path, line_list_wavelength_range=[149.9998, 192] * u.AA, **options)
+    # The default range spans the call's files, and a cube may take lines off its curve.
+    wider = [inputs["area"], _area_file(tmp_path / "other", channel=195, wavelength=(185.0, 205.0))]
+    for other in ({"line_list_wavelength_range": [149.9998, 192] * u.AA}, {"effective_area_files": wider}):
+        with pytest.raises(ValueError, match="made with other settings than this call's"):
+            _ci(inputs, tmp_path, **options, **other)
 
 
 @pytest.mark.usefixtures("line_list_calls")
