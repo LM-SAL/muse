@@ -262,23 +262,6 @@ def test_create_simple_vdem_flow_towards_observer_is_blueshifted() -> None:
     assert emission.sel(doppler_velocity=-1.0).item() == emission.sum().item()
 
 
-@pytest.mark.parametrize(
-    ("name", "grid"),
-    [
-        # Binned with its first spacing, this grid would put a 30 km/s flow towards the observer at -10 km/s.
-        ("velocity_grid", np.array([0.0, 10.0, 40.0]) * u.km / u.s),
-        ("logT_grid", np.array([5.0, 5.1, 5.2001]) * u.dex(u.K)),  # uneven by more than a few float32 rounding steps
-        ("logT_grid", np.array([5.0]) * u.dex(u.K)),
-    ],
-)
-def test_create_simple_vdem_refuses_a_grid_it_cannot_bin(name, grid) -> None:
-    inputs = _tiny_vdem_inputs()
-    inputs[name] = grid
-
-    with pytest.raises(ValueError, match=name):
-        synthesis_utils.create_simple_vdem(**inputs)
-
-
 def test_create_simple_vdem_accepts_an_even_grid_rounded_to_float32() -> None:
     inputs = _tiny_vdem_inputs()
     inputs["velocity_grid"] = np.linspace(-1.0, 1.0, 21, dtype=np.float32) * u.km / u.s
@@ -418,6 +401,11 @@ def test_create_simple_vdem_conserves_emission_at_any_resolution(caplog) -> None
         ("velocity", np.zeros((1, 1, 3)) * u.km / u.s, "must match temperature"),
         ("cell_length", np.array([1.0, 2.0, 3.0]) * u.cm, "line-of-sight"),
         ("x", np.array([1.0]) * u.cm, "non-LOS"),
+        # Binned with its first spacing, this grid would put a 30 km/s flow towards the observer at -10 km/s.
+        ("velocity_grid", np.array([0.0, 10.0, 40.0]) * u.km / u.s, "velocity_grid"),
+        # uneven by more than a few float32 rounding steps
+        ("logT_grid", np.array([5.0, 5.1, 5.2001]) * u.dex(u.K), "logT_grid"),
+        ("logT_grid", np.array([5.0]) * u.dex(u.K), "logT_grid"),
     ],
 )
 def test_create_simple_vdem_validates_inputs(key, value, match) -> None:
