@@ -162,7 +162,6 @@ def create_simple_vdem(
 
     so one VDEM synthesizes any optically thin line.
     """
-    # Before call_inputs, so the history names the arrays instead of listing their values.
     temperature = temperature.to_value(u.K)
     velocity = velocity.to_value(u.km / u.s)
     ne_nh = ne_nh.to_value(u.cm**-6)
