@@ -173,12 +173,11 @@ RESPONSE_AMPLITUDE = np.asarray([1.0, 0.85, 0.08, 0.65, 0.06, 0.75, 0.07])
 RESPONSE_SPECTRAL_WIDTH = np.asarray([0.35, 0.35, 0.8, 0.35, 0.8, 0.55, 1.1])
 
 
-def detector_wavelength_of_line(line_index):
-    line_channel = int(LINE_CHANNELS[line_index])
+def _detector_wavelength(channel, pixel, slit):
     return (
-        INITIAL_WAVELENGTH_SG[line_channel]
-        + SPECTRAL_DISPERSION_SG[line_channel] * DETECTOR_X_PIXEL[np.newaxis, :]
-        - SPECTRAL_SLIT_OFFSET_SG[line_channel] * SLIT_INDICES[:, np.newaxis]
+        INITIAL_WAVELENGTH_SG[channel]
+        + SPECTRAL_DISPERSION_SG[channel] * pixel
+        - SPECTRAL_SLIT_OFFSET_SG[channel] * slit[:, None]
     )
 
 
@@ -226,7 +225,9 @@ def fake_vdem():
 
 def fake_response():
     detector_response = np.zeros((N_LINES, N_DOPPLER_VELOCITY, N_LOGT, N_SLITS, N_PIXELS))
-    detector_wavelength = np.asarray([detector_wavelength_of_line(line_index) for line_index in range(N_LINES)])
+    detector_wavelength = np.asarray(
+        [_detector_wavelength(channel, DETECTOR_X_PIXEL, SLIT_INDICES) for channel in LINE_CHANNELS]
+    )
     speed_of_light_kms = 299792.458
     slit_throughput = 1.0 + 0.08 * np.cos(np.pi * SLIT_INDICES / N_SLITS)
 
@@ -344,11 +345,7 @@ def fake_loop_response():
     detector_wavelength, detector_response = [], []
     for line in LOOP_LINES:
         channel, line_wavelength = LINE_CHANNELS[line], LINE_WAVELENGTHS[line]
-        wavelength = (
-            INITIAL_WAVELENGTH_SG[channel]
-            + SPECTRAL_DISPERSION_SG[channel] * pixel
-            - SPECTRAL_SLIT_OFFSET_SG[channel] * slit[:, None]
-        )
+        wavelength = _detector_wavelength(channel, pixel, slit)
         sigma = DEFAULTS_MUSE.instrumental_fwhm_SG.sel(channel=channel).item().to_value(u.AA) / np.sqrt(8 * np.log(2))
         shifted = line_wavelength * (1 + velocity / astropy.constants.c.to_value(u.km / u.s))
         detector_wavelength.append(wavelength)
