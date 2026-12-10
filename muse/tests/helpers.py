@@ -1,8 +1,6 @@
 from pathlib import Path
-from functools import wraps
 
 import matplotlib as mpl
-import matplotlib.pyplot as plt
 import numpy as np
 import pytest
 import xarray as xr
@@ -109,26 +107,17 @@ TESTED_STYLE = {"color": "tab:blue", "marker": "o", "markersize": 4, "linestyle"
 
 def figure_test(test_function):
     """
-    A decorator for a test that verifies the hash of the returned figure, or else of the
-    current one, stored in the library under the full name of the test.
+    A decorator for a test that verifies the hash of the returned figure, stored in the
+    library under the full name of the test.
 
     The test is marked ``mpl_image_compare``; pytest.ini puts the images in
     ``figure_test_images``.
     """
-    hash_library_name = get_hash_library_name()
-    hash_library_file = Path(__file__).parent / hash_library_name
-
-    @pytest.mark.mpl_image_compare(
-        hash_library=hash_library_file, savefig_kwargs={"metadata": {"Software": None}}, style="default"
-    )
-    @wraps(test_function)
-    def test_wrapper(*args, **kwargs):
-        figure = test_function(*args, **kwargs)
-        if figure is None:
-            figure = plt.gcf()
-        return figure
-
-    return test_wrapper
+    return pytest.mark.mpl_image_compare(
+        hash_library=Path(__file__).parent / get_hash_library_name(),
+        savefig_kwargs={"metadata": {"Software": None}},
+        style="default",
+    )(test_function)
 
 
 N_SLITS = 35
