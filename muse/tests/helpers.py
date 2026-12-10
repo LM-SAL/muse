@@ -150,9 +150,7 @@ LINE_CHANNELS = np.asarray([108, 108, 108, 171, 171, 284, 284])
 LINE_WAVELENGTHS = np.asarray([108.355, 108.117, 108.355, 171.073, 171.073, 284.163, 284.163])
 SLIT_INDICES = np.arange(0, N_SLITS, 1)
 # The real response functions have 1024 detector pixels. The fixture samples 32
-# of them for speed, so line peaks land on the nearest sampled pixel. At slit=17
-# and doppler_velocity=0 km/s, sampled peak offsets are about -0.021 A (Fe XIX/108 rem.),
-# +0.217 A (Fe XXI), +0.204 A (Fe IX/171 rem.), and +0.161 A (Fe XV/284 rem.).
+# of them for speed, so line peaks land on the nearest sampled pixel.
 DETECTOR_X_PIXEL = np.linspace(0, 1023, N_PIXELS, dtype=int)
 INITIAL_WAVELENGTH_SG = {108: 107.68034, 171: 170.62314, 284: 283.01608}
 SPECTRAL_DISPERSION_SG = {108: 0.014714709071675623, 171: 0.014714709071675623, 284: 0.029429418143351246}
