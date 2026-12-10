@@ -173,13 +173,11 @@ if is_development:
     )
 
 html_static_path = ["_static"]
-_logo = Path(__file__).parent / "_static" / "muse_logo.png"
-if _logo.exists():
-    html_theme_options["logo"] = {
-        "text": version,
-        "image_light": f"_static/{_logo.name}",
-        "image_dark": f"_static/{_logo.name}",
-    }
+html_theme_options["logo"] = {
+    "text": version,
+    "image_light": "_static/muse_logo.png",
+    "image_dark": "_static/muse_logo.png",
+}
 
 # Render inheritance diagrams in SVG
 graphviz_output_format = "svg"
