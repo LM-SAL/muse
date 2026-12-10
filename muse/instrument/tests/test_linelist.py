@@ -38,75 +38,34 @@ def _workers_in_this_process():
 
 
 @pytest.mark.parametrize(
-    ("plasma", "error"),
-    [({}, "Specify density or pressure"), ({"density": [1e9] / u.cm**3, "pressure": PRESSURE}, "mutually exclusive")],
-)
-def test_rejects_missing_or_both_density_and_pressure(plasma, error):
-    with pytest.raises(ValueError, match=error):
-        create_chianti_line_list(TEMPERATURE, wavelength_range=[170, 172] * u.AA, **plasma)
-
-
-@pytest.mark.parametrize(
-    ("temperature", "error", "error_type"),
+    ("arguments", "error_type", "error"),
     [
-        ([[1e6]] * u.K, "one-dimensional", TypeError),
-        ([] * u.K, "not be empty", ValueError),
-        ([1e6], "astropy.units.Quantity", TypeError),
-        ([np.nan] * u.K, "finite", ValueError),
-        ([0.0] * u.K, "positive", ValueError),
-        ([1e6] * u.m, "convertible", ValueError),
+        ({"pressure": None}, ValueError, "Specify density or pressure"),
+        ({"density": [1e9] / u.cm**3}, ValueError, "mutually exclusive"),
+        ({"temperature": [[1e6]] * u.K}, TypeError, "one-dimensional"),
+        ({"temperature": [] * u.K}, ValueError, "not be empty"),
+        ({"temperature": [1e6]}, TypeError, "astropy.units.Quantity"),
+        ({"temperature": [np.nan] * u.K}, ValueError, "finite"),
+        ({"temperature": [0.0] * u.K}, ValueError, "positive"),
+        ({"temperature": [1e6] * u.m}, ValueError, "convertible"),
+        ({"wavelength_range": None}, TypeError, "astropy.units.Quantity"),
+        ({"wavelength_range": [170] * u.AA}, ValueError, "exactly two"),
+        ({"wavelength_range": [170, np.nan] * u.AA}, ValueError, "finite"),
+        ({"wavelength_range": [172, 170] * u.AA}, ValueError, "in increasing order"),
+        ({"wavelength_range": [170, 172] * u.s}, ValueError, "convertible"),
+        ({"element_list": ["fe"], "ion_list": ["fe_9"]}, ValueError, "mutually exclusive"),
+        ({"ion_list": []}, ValueError, "non-empty"),
+        ({"ion_list": ["Fe IX"]}, ValueError, "invalid ion_list"),
+        ({"minimum_abundance": None}, ValueError, "Specify minimum_abundance"),
+        ({"minimum_abundance": True}, TypeError, "real number"),
+        ({"minimum_abundance": 0}, ValueError, "finite and positive"),
+        ({"minimum_abundance": np.inf}, ValueError, "finite and positive"),
     ],
 )
-def test_rejects_invalid_temperature(temperature, error, error_type):
+def test_rejects_invalid_arguments(arguments, error_type, error):
+    valid = {"temperature": TEMPERATURE, "pressure": PRESSURE, "wavelength_range": [170, 172] * u.AA}
     with pytest.raises(error_type, match=error):
-        create_chianti_line_list(temperature, pressure=PRESSURE, wavelength_range=[170, 172] * u.AA, ion_list=["fe_9"])
-
-
-@pytest.mark.parametrize(
-    ("wavelength_range", "error", "error_type"),
-    [
-        (None, "astropy.units.Quantity", TypeError),
-        ([170] * u.AA, "exactly two", ValueError),
-        ([170, np.nan] * u.AA, "finite", ValueError),
-        ([172, 170] * u.AA, "in increasing order", ValueError),
-        ([170, 172] * u.s, "convertible", ValueError),
-    ],
-)
-def test_rejects_invalid_wavelength_range(wavelength_range, error, error_type):
-    with pytest.raises(error_type, match=error):
-        create_chianti_line_list(TEMPERATURE, pressure=PRESSURE, wavelength_range=wavelength_range, ion_list=["fe_9"])
-
-
-@pytest.mark.parametrize(
-    ("kwargs", "error"),
-    [
-        ({"element_list": ["fe"], "ion_list": ["fe_9"]}, "mutually exclusive"),
-        ({"ion_list": []}, "non-empty"),
-        ({"ion_list": ["Fe IX"]}, "invalid ion_list"),
-    ],
-)
-def test_rejects_invalid_species_selection(kwargs, error):
-    with pytest.raises(ValueError, match=error):
-        create_chianti_line_list(TEMPERATURE, pressure=PRESSURE, wavelength_range=[170, 172] * u.AA, **kwargs)
-
-
-@pytest.mark.parametrize(
-    ("minimum_abundance", "error", "error_type"),
-    [
-        (None, "Specify minimum_abundance", ValueError),
-        (True, "real number", TypeError),
-        (0, "finite and positive", ValueError),
-        (np.inf, "finite and positive", ValueError),
-    ],
-)
-def test_rejects_invalid_minimum_abundance(minimum_abundance, error, error_type):
-    with pytest.raises(error_type, match=error):
-        create_chianti_line_list(
-            TEMPERATURE,
-            pressure=PRESSURE,
-            wavelength_range=[170, 172] * u.AA,
-            minimum_abundance=minimum_abundance,
-        )
+        create_chianti_line_list(**{**valid, **arguments})
 
 
 def test_converts_units_for_chianti(monkeypatch):
