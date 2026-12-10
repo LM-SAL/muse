@@ -162,7 +162,7 @@ def test_create_chianti_line_list_live_density(monkeypatch):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)
         chdata = pytest.importorskip("ChiantiPy.tools.data")
-    monkeypatch.delattr(chdata, "Defaults")
+    monkeypatch.delattr(chdata, "Xuvtop")
     temperature = 10 ** np.arange(5.6, 6.2, 0.2) * u.K
     density = [1e8, 1e9] / u.cm**3
     line_list = create_chianti_line_list(

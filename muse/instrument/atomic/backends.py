@@ -107,13 +107,9 @@ def _initialize_chianti() -> tuple[str, ModuleType]:
         )
         import ChiantiPy.tools.data as chdata
 
-        if not hasattr(chdata, "Defaults") or getattr(chdata, "Xuvtop", None) != xuvtop:
+        if getattr(chdata, "Xuvtop", None) != xuvtop:
             chdata = reload(chdata)
         import ChiantiPy.core as ch
-
-    if not hasattr(chdata, "Defaults"):
-        msg = f"ChiantiPy could not initialize the CHIANTI database at {xuvtop}"
-        raise OSError(msg)
 
     chdata.Defaults["gui"] = False
     return ChiantiPy.__version__, ch
