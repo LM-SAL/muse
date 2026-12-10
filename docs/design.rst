@@ -17,7 +17,6 @@ Units are attrs
 ===============
 
 Every physical quantity carries an ``astropy.units`` unit, stored as a string in the relevant ``.attrs["units"]``.
-We have converters which normalize to a canonical unit on construction (arcsec, Angstrom, km/s, etc), so downstream code can assume the canonical unit without re-checking.
 
 **Why.** ``astropy.units`` does not yet play well with xarray, and MUSE mixes wavelengths, Doppler velocities, and spatial scales.
 A unit in the ``attrs`` lets a boundary catch a mismatch (nm vs Angstrom, km/s vs m/s) that would otherwise give wrong numbers silently.
@@ -43,14 +42,13 @@ Datasets should be immutable
 ============================
 
 Treat every input :class:`~xarray.Dataset` as read-only.
-``assign``, ``assign_coords`` and arithmetic return a *new* dataset that **shares** the underlying arrays, so adding a coordinate or attr is cheap.
+``assign`` and ``assign_coords`` return a *new* dataset that **shares** the underlying arrays, so adding a coordinate or attr is cheap.
 
 **Why.** The data arrays (``vdem``, ``detector_response``, ``flux``) are large and the coordinates and attrs tiny.
 ``ds.copy(deep=True)`` to tweak one coordinate copies *everything*, and in-place mutation (``ds.coords[...] = ...``) silently changes the caller's object.
 
 **Rules.**
 
-- Never mutate an input in place; return a new object.
 - Deep-copy only the array you overwrite, not the whole dataset:
 
   .. code-block:: python
