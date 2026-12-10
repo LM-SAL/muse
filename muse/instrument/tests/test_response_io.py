@@ -36,12 +36,6 @@ def _open(path, fmt: str) -> xr.Dataset:
     return xr.open_dataset(path)
 
 
-@pytest.fixture
-def response_path(tmp_path):
-    # For tests that read an unmodified response file, whatever its on-disk format.
-    return _write(fake_response_file_contents(), tmp_path / "resp.nc", "nc")
-
-
 def _small_response() -> xr.Dataset:
     response = fake_response().isel(line=slice(0, 2), logT=slice(0, 3), slit=slice(0, 4))
     return response.assign_attrs(
@@ -296,9 +290,10 @@ def test_read_response_takes_the_gain_and_pair_energy_of_the_file(tmp_path) -> N
         ([7.0001], "no overlap"),  # past the end by more than a few float32 rounding steps
     ],
 )
-def test_read_response_validates_the_logT_axis(response_path, logT, match) -> None:
+def test_read_response_validates_the_logT_axis(tmp_path, logT, match) -> None:
+    path = _write(fake_response_file_contents(), tmp_path / "resp.nc", "nc")
     with pytest.raises(ValueError, match=match):
-        read_response(response_path, logT=np.array(logT, dtype=float) * u.dex(u.K))
+        read_response(path, logT=np.array(logT, dtype=float) * u.dex(u.K))
 
 
 @pytest.mark.parametrize(
