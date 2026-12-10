@@ -15,19 +15,12 @@ from muse.instrument.response.io import read_response, read_responses, save_resp
 from muse.tests.helpers import fake_response, fake_response_file_contents
 from muse.utils.utils import _open_dataset_file
 
-pytestmark = [
-    pytest.mark.filterwarnings("ignore::zarr.errors.UnstableSpecificationWarning"),
-    pytest.mark.filterwarnings("ignore::zarr.errors.ZarrUserWarning"),
-    pytest.mark.filterwarnings("ignore:numpy.ndarray size changed:RuntimeWarning"),
-    pytest.mark.filterwarnings("ignore:Setting the shape on a NumPy array:DeprecationWarning"),
-]
-
 
 def _write(ds: xr.Dataset, path, fmt: str) -> str:
     if fmt == "nc":
         ds.to_netcdf(path)
     else:
-        ds.to_zarr(path)
+        ds.to_zarr(path, consolidated=False)
     return str(path)
 
 
