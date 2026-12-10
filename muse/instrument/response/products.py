@@ -993,18 +993,13 @@ def _line_tag(line: str) -> str:
     return "".join(line.split())
 
 
-def _sg_channels(instrument_defaults: InstrumentDefaults) -> tuple[int, ...]:
-    return tuple(int(channel) for channel in _required(instrument_defaults, "channel_spectral_order_SG").channel.values)
-
-
 def _require_sg_files(effective_areas: list[xr.Dataset], instrument_defaults: InstrumentDefaults) -> None:
-    sg_channels = _sg_channels(instrument_defaults)
+    sg_channels = _required(instrument_defaults, "channel_spectral_order_SG").channel.values.tolist()
     for area in effective_areas:
-        file_name = area.attrs["effective_area_file"]
         if _channel(area) not in sg_channels:
             msg = (
-                f"{file_name} is of channel {_channel(area)} Angstrom; SG products exist for the MUSE channels "
-                f"{', '.join(map(str, sg_channels))}"
+                f"{area.attrs['effective_area_file']} is of channel {_channel(area)} Angstrom; "
+                f"SG products exist for the MUSE channels {', '.join(map(str, sg_channels))}"
             )
             raise ValueError(msg)
 
