@@ -10,16 +10,13 @@ from muse.synthesis.synthesis import vdem_synthesis
 
 
 def _tiny_response():
-    line_wavelength = np.array([108.355, 171.073])
-    detector_wavelength = np.array([[108.0, 108.355, 108.7], [170.6, 171.073, 171.5]])
-    ds = xr.Dataset()
-    ds = ds.assign_coords(
-        line_wavelength=("line", line_wavelength),
-        detector_wavelength=(("line", "detector_x_pixel"), detector_wavelength),
+    detector_wavelength = [[108.0, 108.355, 108.7], [170.6, 171.073, 171.5]]
+    return xr.Dataset(
+        coords={
+            "line_wavelength": ("line", [108.355, 171.073], {"units": "Angstrom"}),
+            "detector_wavelength": (("line", "detector_x_pixel"), detector_wavelength, {"units": "Angstrom"}),
+        }
     )
-    ds.line_wavelength.attrs["units"] = "Angstrom"
-    ds.detector_wavelength.attrs["units"] = "Angstrom"
-    return ds
 
 
 def _tiny_moment_spectrum():
