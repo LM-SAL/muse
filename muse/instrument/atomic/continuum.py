@@ -152,7 +152,6 @@ def create_chianti_continuum(
         attrs={
             "chiantipy_version": chiantipy_version,
             "chianti_version": chio.versionRead(),
-            "minimum_abundance": minimum_abundance,
         },
     )
     abundance = abundance or chdata.Defaults["abundfile"]
@@ -262,7 +261,6 @@ def create_fiasco_continuum(
             "fiasco_version": fiasco.__version__,
             # Where fiasco's own line list reads the database version.
             **({"chianti_version": str(ions[0]._elvlc.version)} if hasattr(ions[0], "_elvlc") else {}),
-            "minimum_abundance": minimum_abundance,
         },
     )
     abundance = getattr(ions[0], "_dset_names", {}).get("abundance", abundance)
