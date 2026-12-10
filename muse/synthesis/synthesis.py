@@ -193,11 +193,7 @@ def vdem_synthesis(
         With ``backend="torch"`` on an accelerator, if one row of the product does not fit
         next to the response.
     """
-    renames = {
-        old: new
-        for old, new in _WAVELENGTH_SPACE_ALIASES.items()
-        if (old in response.variables or old in response.dims) and new not in response.variables
-    }
+    renames = {old: new for old, new in _WAVELENGTH_SPACE_ALIASES.items() if old in response and new not in response}
     if renames:
         logger.info(f"Accepting wavelength-space response names, renaming: {renames}")
         response = response.rename(renames)
@@ -295,11 +291,7 @@ def vdem_synthesis(
             and (name not in restored or response_only_dims.intersection(coord.dims))
         }
     )
-    restored |= {
-        dim: (vdem[dim] if dim in vdem.vdem.dims else response[dim])
-        for dim in ds.flux.dims
-        if dim not in restored and dim not in ds.coords
-    }
+    restored |= {dim: np.arange(n) for dim, n in ds.flux.sizes.items() if dim not in restored and dim not in ds.coords}
     ds = ds.assign_coords(restored).assign_coords(wavelengths)
     update_attrs(ds, vdem)
     update_attrs(ds, response)
