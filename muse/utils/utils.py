@@ -149,18 +149,7 @@ def _require_increasing_axis(values: npt.ArrayLike, label: str, *, positive: boo
 # Provenance is owned by add_history alone; update_attrs never copies these keys.
 _PROVENANCE_ATTRS = ("history", "date_created", "date_modified", "muse_version")
 # How the code ran, not what the result is: the history records them, the attributes do not.
-_EXECUTION_OPTIONS = frozenset(
-    {
-        "workers",
-        "threads",
-        "chunked",
-        "create_if_missing",
-        "skip_existing",
-        "logT_method",
-        "doppler_velocity_method",
-        "device",
-    }
-)
+_EXECUTION_OPTIONS = frozenset({"workers", "chunked", "logT_method", "doppler_velocity_method", "device"})
 
 
 # The time and version that end a history entry.
