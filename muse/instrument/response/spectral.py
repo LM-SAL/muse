@@ -355,18 +355,15 @@ def _validate_line_list(line_list: xr.Dataset) -> xr.Dataset:
     if line_list.sizes["transition"] == 0:
         msg = "line_list must not be empty"
         raise ValueError(msg)
-    missing = [name for name in ("wavelength", "atomic_number", "gofnt", "full_name") if name not in line_list]
+    required = ("wavelength", "atomic_number", "gofnt", "full_name")
+    missing = [name for name in required if name not in line_list]
     if missing:
         msg = f"line_list is missing required variables: {', '.join(missing)}"
         raise ValueError(msg)
     if "logT" not in line_list.gofnt.dims:
         msg = "line_list.gofnt must include a logT dimension"
         raise ValueError(msg)
-    missing_transition = [
-        name
-        for name in ("wavelength", "atomic_number", "gofnt", "full_name")
-        if "transition" not in line_list[name].dims
-    ]
+    missing_transition = [name for name in required if "transition" not in line_list[name].dims]
     if missing_transition:
         msg = f"line_list variables must include a transition dimension: {', '.join(missing_transition)}"
         raise ValueError(msg)
@@ -392,27 +389,14 @@ def _validate_line_list(line_list: xr.Dataset) -> xr.Dataset:
     if any(not isinstance(name, (str, np.str_)) or not name.strip() for name in line_list.full_name.values):
         msg = "line_list.full_name must contain non-empty strings"
         raise ValueError(msg)
-    wavelength_unit = require_unit(
-        line_list,
-        "wavelength",
-        "line_list.wavelength",
-        convertible_to=u.AA,
-    )
-    gofnt_unit = require_unit(
-        line_list,
-        "gofnt",
-        "line_list.gofnt",
-        convertible_to=u.erg * u.cm**3 / (u.s * u.sr),
-    )
+    converted = {}
+    for name, target in (("wavelength", u.AA), ("gofnt", u.erg * u.cm**3 / (u.s * u.sr))):
+        unit = require_unit(line_list, name, f"line_list.{name}", convertible_to=target)
+        converted[name] = (line_list[name] * unit.to(target)).assign_attrs(
+            {**line_list[name].attrs, "units": str(target)}
+        )
     require_unit(line_list, "logT", "line_list.logT", coord_only=True, convertible_to=u.dex(u.K))
-    wavelength = (line_list.wavelength * wavelength_unit.to(u.AA)).assign_attrs(
-        {**line_list.wavelength.attrs, "units": str(u.AA)}
-    )
-    gofnt_target_unit = u.erg * u.cm**3 / (u.s * u.sr)
-    gofnt = (line_list.gofnt * gofnt_unit.to(gofnt_target_unit)).assign_attrs(
-        {**line_list.gofnt.attrs, "units": str(gofnt_target_unit)}
-    )
-    return line_list.assign(wavelength=wavelength, gofnt=gofnt)
+    return line_list.assign(converted)
 
 
 def _validate_main_lines(line_names: tuple[str, ...], main_lines: Sequence[str]) -> tuple[str, ...]:
