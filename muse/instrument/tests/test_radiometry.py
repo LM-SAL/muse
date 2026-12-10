@@ -25,7 +25,6 @@ def _spectral_response() -> xr.Dataset:
             "line": ["Fe IX 171.073"],
             "wavelength_grid": ("wavelength_bin", wavelength, {"units": "Angstrom"}),
         },
-        attrs={"normalization": 1e-27},
     )
 
 
@@ -294,7 +293,6 @@ def test_transform_response_units_gives_the_same_after_the_detector_mapping_as_b
             "wavelength_grid": ("wavelength_bin", grid, {"units": "Angstrom"}),
             "line_wavelength": ("line", [170.3, 170.5], {"units": "Angstrom"}),
         },
-        attrs={"normalization": 1e-27},
     )
     detector = {
         "number_of_slits": 2,

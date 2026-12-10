@@ -60,10 +60,6 @@ def _validate_spectral_response(
         msg = "response.line_wavelength must be one-dimensional along line"
         raise ValueError(msg)
 
-    normalization = response.attrs.get("normalization")
-    if not isinstance(normalization, numbers.Real) or not np.isfinite(normalization) or normalization <= 0:
-        msg = "response normalization must be a finite, positive number"
-        raise ValueError(msg)
     if not any(response_unit.is_equivalent(accepted) for accepted in accepted_units):
         accepted = ", ".join(str(unit) for unit in accepted_units)
         msg = f"response.spectral_response units must be convertible to one of {accepted}"

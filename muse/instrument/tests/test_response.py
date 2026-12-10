@@ -117,7 +117,6 @@ def test_map_response_to_sg_detector_preserves_invalid_physical_line_wavelength(
         (None, {"channel": [171] * u.AA}, "scalar wavelength"),
         (None, {"channel": np.nan * u.AA}, "finite, positive wavelength"),
         (lambda r: r.drop_vars("line_wavelength"), {}, "line_wavelength is missing"),
-        (lambda r: r.assign_attrs(normalization=0), {}, "normalization"),
         (lambda r: r.isel(wavelength_bin=slice(0, 0)), {}, "wavelength_grid"),
         (lambda r: r.assign_coords(wavelength_grid=r.wavelength_grid - 200), {}, "positive"),
         # without the effective area, a response is per cm3
