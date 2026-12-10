@@ -131,7 +131,7 @@ MINIMUM_ABUNDANCE = (
     {"minimum_abundance": 1e-2},
     f"minimum abundance {_MINIMUM_ABUNDANCE}, not the requested 0.01",
 )
-# The checks are shared: of the continuum, only what its own call passes on, the minimum abundance.
+# The checks are shared: of the continuum, only what its own call passes on, the minimum abundance and its grid.
 MISMATCHES = {
     "line-list-nearby-pressure": ("line list", {"pressure": _pressure([3.0001e15])}, "holds the pressure values"),
     "line-list-temperatures": (
@@ -141,6 +141,12 @@ MISMATCHES = {
     ),
     "line-list-minimum-abundance": ("line list", *MINIMUM_ABUNDANCE),
     "continuum-minimum-abundance": ("continuum", *MINIMUM_ABUNDANCE),
+    # the same ends and the same number of wavelengths, so the same name
+    "continuum-wavelengths": (
+        "continuum",
+        {"wavelength_grid": [170.0, 171.001, 172.0] * u.AA},
+        "is on other wavelengths than requested",
+    ),
 }
 
 
@@ -167,17 +173,6 @@ def test_a_cache_that_does_not_hold_the_request_is_refused_and_kept(
     assert len(calls) == 1
     assert [found.name for found in tmp_path.iterdir()] == [path.name]
     assert path.read_bytes() == written
-
-
-def test_two_grids_with_one_file_name_do_not_share_a_continuum(tmp_path, continuum_calls):
-    kwargs = {**CONTINUUM, "pressure": _pressure([3e15])}
-    load_or_create_continuum(tmp_path, **kwargs)
-
-    # the same ends and the same number of wavelengths, so the same name
-    with pytest.raises(ValueError, match="is on other wavelengths than requested"):
-        load_or_create_continuum(tmp_path, **{**kwargs, "wavelength_grid": [170.0, 171.001, 172.0] * u.AA})
-
-    assert len(continuum_calls) == 1
 
 
 @pytest.mark.usefixtures("line_list_calls")
