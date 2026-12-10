@@ -34,7 +34,6 @@ CHANNEL = 171
 MAIN_LINE = "Fe IX 171.073"
 LINE_NAMES = ["Fe X 155.000", "Fe VIII 165.000", MAIN_LINE, "Fe X 174.500", "Fe XI 180.000", "Fe XII 188.000"]
 ABUNDANCE = "sun_coronal_2021_chianti"
-OTHER_ABUNDANCE = "sun_photospheric_2021_asplund"
 TEMPERATURE = 10 ** np.array([5.5, 6.0, 6.5]) * u.K
 PRESSURE = [3e15] * u.K / u.cm**3
 DOPPLER_VELOCITY = np.array([-500.0, 0.0, 500.0]) * u.km / u.s
@@ -552,45 +551,37 @@ def test_a_resumed_call_refuses_imager_products_of_the_earlier_layout(inputs, tm
         _ci(inputs, tmp_path, **options)
 
 
-SCALE_OF_ABUNDANCE = {ABUNDANCE: 1.0, OTHER_ABUNDANCE: 5.0}
-
-
-@pytest.fixture
-def _backends_that_scale(monkeypatch):
+def test_every_product_holds_the_abundance_and_the_pressure_of_its_name(inputs, tmp_path, monkeypatch):
     """
-    A line list that grows with the abundance, by the factors above, and in proportion
-    to the pressure, and a continuum that grows with the abundance; of its parts, the
-    synthetic continuum makes the two-photon one alone grow with the pressure.
+    Every generator pairs a line list or a continuum with a name in a loop over abundances
+    and pressures: each product must hold the data of its own pair.
+
+    The line list grows with the abundance, by the factors below, and in proportion to
+    the pressure, and the continuum grows with the abundance; of its parts, the synthetic
+    continuum makes the two-photon one alone grow with the pressure.
     """
+    scale_of_abundance = {ABUNDANCE: 1.0, "sun_photospheric_2021_asplund": 5.0}
 
     def line_list_backend(_temperature, *, pressure, abundance, **_kwargs):
         values = pressure.to_value(u.K / u.cm**3)
-        return _line_list(pressure=values, scale=SCALE_OF_ABUNDANCE[abundance] * values / 3e15)
+        return _line_list(pressure=values, scale=scale_of_abundance[abundance] * values / 3e15)
 
     def continuum_backend(temperature, wavelength_grid, *, abundance, **kwargs):
         continuum = fake_continuum(temperature, wavelength_grid, abundance=abundance, **kwargs)
-        scaled = (continuum.spectral_response * SCALE_OF_ABUNDANCE[abundance]).assign_attrs(
+        scaled = (continuum.spectral_response * scale_of_abundance[abundance]).assign_attrs(
             continuum.spectral_response.attrs
         )
         return continuum.assign(spectral_response=scaled)
 
     monkeypatch.setitem(cache._LINE_LIST_BACKENDS, "fiasco", line_list_backend)
     monkeypatch.setitem(cache._CONTINUUM_BACKENDS, "fiasco", continuum_backend)
-
-
-@pytest.mark.usefixtures("_backends_that_scale")
-def test_every_product_holds_the_abundance_and_the_pressure_of_its_name(inputs, tmp_path):
-    """
-    Every generator pairs a line list or a continuum with a name in a loop over abundances
-    and pressures: each product must hold the data of its own pair.
-    """
     options = {
-        "abundances": list(SCALE_OF_ABUNDANCE),
+        "abundances": list(scale_of_abundance),
         "pressure": [3e15, 6e15] * u.K / u.cm**3,
         "cache_directory": tmp_path / "cache",
     }
-    pairs = [(abundance, tag) for abundance in SCALE_OF_ABUNDANCE for tag in ("3e+15", "6e+15")]
-    expected = [SCALE_OF_ABUNDANCE[abundance] * (2.0 if tag == "6e+15" else 1.0) for abundance, tag in pairs]
+    pairs = [(abundance, tag) for abundance in scale_of_abundance for tag in ("3e+15", "6e+15")]
+    expected = [scale_of_abundance[abundance] * (2.0 if tag == "6e+15" else 1.0) for abundance, tag in pairs]
 
     def peaks(written, pattern, **selection):
         """
