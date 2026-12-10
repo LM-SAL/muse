@@ -46,7 +46,7 @@ def test_vdem_synthesis_fov():
     axes[1].set_title("All slits summed onto the steps")
     reference = kept.flux.sum(["slit", "line", "detector_x_pixel"])
     for flux, label, style in (
-        (reference, "Reference: slits kept, then added", {"color": "black"}),
+        (reference, "Reference: slits kept, then added", EXACT_STYLE),
         (summed, "Tested: slits summed by default", {"color": "tab:blue", "marker": "o", "linestyle": "none"}),
     ):
         axes[2].plot(flux.step, flux.sel(y=cut, method="nearest"), label=label, **style)
@@ -158,12 +158,8 @@ def test_vdem_synthesis_with_density():
     tested = vdem_synthesis(vdem, response, density=density.assign_attrs(units="cm-3")).flux
     contrast = vdem_synthesis(vdem, response, density=regions[-1].density).flux
     curves = (
-        (exact, "Exact: each region at its own density", {"color": "black", "zorder": 2}),
-        (
-            tested,
-            "Tested: density=, one density per VDEM bin",
-            {"color": "tab:blue", "marker": "o", "markersize": 3, "linestyle": "none", "zorder": 3},
-        ),
+        (exact, "Exact: each region at its own density", EXACT_STYLE),
+        (tested, "Tested: density=, one density per VDEM bin", {**TESTED_STYLE, "markersize": 3}),
         (contrast, "For contrast: 1e9 cm$^{-3}$ everywhere", {"color": "tab:orange", "zorder": 1}),
     )
     cut = 3.5
