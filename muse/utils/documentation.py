@@ -17,10 +17,6 @@ def format_docstring[F: Callable](defaults_name: str, /, **param_to_field: str) 
         Name of a defaults object in `muse.variables`, e.g. ``"DEFAULTS_MUSE"``.
     **param_to_field
         Field name (`str`) for each placeholder. A misspelled name fails at import time.
-
-    Notes
-    -----
-    The path links to the field on the defaults class.
     """
     from muse import variables  # NOQA: PLC0415
 
