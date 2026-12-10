@@ -23,7 +23,7 @@ class FrozenDict(dict):
     A read-only `dict`.
 
     Unlike `types.MappingProxyType`, it pickles, so frozen defaults work with
-    multiprocessing; array values are writable again after unpickling.
+    multiprocessing.
     """
 
     def _readonly(self, *_args, **_kwargs):
@@ -149,8 +149,9 @@ class InstrumentDefaults:
     different channels from one another.
 
     Fields cannot be reassigned; make a modified copy with `attrs.evolve`. Array buffers
-    are read-only, but xarray can still change the ``.data``, coordinates, ``.attrs``
-    and ``.encoding`` of an `xarray.DataArray` field, so instances are unhashable.
+    are read-only (writable again after unpickling), but xarray can still change the
+    ``.data``, coordinates, ``.attrs`` and ``.encoding`` of an `xarray.DataArray` field,
+    so instances are unhashable.
     """
 
     # Context Imager (CI) parameters
