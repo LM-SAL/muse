@@ -91,10 +91,6 @@ def _validate_inputs(vdem: xr.Dataset, response: xr.Dataset, sum_over: Sequence[
     if "slit" in response.dims and "slit" not in vdem.dims and response.slit.size > 1:
         msg = "response has a slit dimension and number of slits are greater than one, but vdem does not"
         raise ValueError(msg)
-    # Detector pixels are those of one slit; any other response is the same at every slit position.
-    if "slit" not in response.dims and "slit" in vdem.dims and "detector_x_pixel" in response.dims:
-        msg = "vdem has a slit dimension but the response, on detector_x_pixel, does not: detector pixels are those of one slit"
-        raise ValueError(msg)
     # 'vdop' is not in sum_over: einsum would keep it and return a wrong flux without an error.
     for name, dataset in (("vdem", vdem), ("response", response)):
         if "vdop" in dataset.dims:
@@ -106,6 +102,10 @@ def _validate_inputs(vdem: xr.Dataset, response: xr.Dataset, sum_over: Sequence[
             raise ValueError(msg)
     vdem_unit = require_unit(vdem, "vdem", "vdem.vdem")
     response_unit = require_unit(response, "detector_response", "response.detector_response")
+    # Detector pixels are those of one slit; any other response is the same at every slit position.
+    if "slit" not in response.dims and "slit" in vdem.dims and "detector_x_pixel" in response.detector_response.dims:
+        msg = "vdem has a slit dimension but the response, on detector_x_pixel, does not: detector pixels are those of one slit"
+        raise ValueError(msg)
     _check_shared_indexes(vdem.vdem, response.detector_response, "response")
     require_unit(response, "line_wavelength", "response.line_wavelength", coord_only=True, convertible_to=u.AA)
     if "slit" not in response.detector_response.dims or "slit" not in sum_over:
