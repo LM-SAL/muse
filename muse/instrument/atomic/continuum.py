@@ -90,7 +90,8 @@ def create_chianti_continuum(
     temperatures = np.asarray(temperature.data, dtype=float).reshape(-1)
     # ChiantiPy mishandles a one-element temperature grid: evaluate it twice and keep one row.
     chianti_temperatures = np.repeat(temperatures, 2) if temperatures.size == 1 else temperatures
-    densities = _densities_by_plasma_point(density_broadcast, temperature_broadcast)
+    # One row of densities along logT per plasma point.
+    densities = np.asarray(density_broadcast.transpose(..., "logT"), dtype=float)
 
     abundances = chio.abundanceRead(abundance)["abundance"] if abundance else chdata.AbundanceDefault["abundance"]
     elements = [z for z in range(1, min(30, len(abundances)) + 1) if abundances[z - 1] >= minimum_abundance]
@@ -207,7 +208,7 @@ def create_fiasco_continuum(
     )
     temperatures = np.asarray(temperature.data, dtype=float).reshape(-1) * u.K
     wavelengths = wavelength_grid * u.AA
-    densities = _densities_by_plasma_point(density_broadcast, temperature_broadcast)
+    densities = np.asarray(density_broadcast.transpose(..., "logT"), dtype=float)
     ion_kwargs = _fiasco_ion_kwargs(abundance, hdf5_dbase_root)
 
     from fiasco.util.exceptions import MissingDatasetException, MissingIonError
@@ -276,16 +277,6 @@ def _validate_continuum_inputs(temperature, density, pressure, wavelength_grid):
         raise ValueError(msg)
     _require_increasing_axis(wavelength_grid, "wavelength_grid", positive=True)
     return temperature, plasma_grid, wavelength_grid
-
-
-def _densities_by_plasma_point(
-    density_broadcast: xr.DataArray, temperature_broadcast: xr.DataArray
-) -> list[np.ndarray]:
-    """
-    One density array along ``logT`` per plasma point.
-    """
-    plasma_dim = next(dim for dim in temperature_broadcast.dims if dim != "logT")
-    return [np.asarray(row.data, dtype=float) for row in density_broadcast.transpose(plasma_dim, "logT")]
 
 
 def _chianti_component(
