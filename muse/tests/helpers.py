@@ -87,20 +87,13 @@ def bin_width(response):
     return response.wavelength_bounds.isel(bound=1) - response.wavelength_bounds.isel(bound=0)
 
 
-def _clean_version(version: str) -> str:
-    """
-    Collapse dev/rc versions to "dev", otherwise strip the dots.
-    """
-    return "dev" if ("dev" in version or "rc" in version) else version.replace(".", "")
-
-
 def get_hash_library_name():
     """
     Generate the hash library name for this env.
     """
     ft2_version = mpl.ft2font.__freetype_version__.replace(".", "")
-    mpl_version = _clean_version(mpl.__version__)
-    astropy_version = _clean_version(astropy.__version__)
+    mpl_version = mpl.__version__.replace(".", "")
+    astropy_version = astropy.__version__.replace(".", "")
     return f"figure_hashes_mpl_{mpl_version}_ft_{ft2_version}_astropy_{astropy_version}.json"
 
 
