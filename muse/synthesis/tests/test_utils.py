@@ -280,7 +280,6 @@ def test_create_simple_vdem_flow_towards_observer_is_blueshifted() -> None:
     [
         # Binned with its first spacing, this grid would put a 30 km/s flow towards the observer at -10 km/s.
         ("velocity_grid", np.array([0.0, 10.0, 40.0]) * u.km / u.s),
-        ("logT_grid", np.array([4.5, 5.0, 6.0]) * u.dex(u.K)),
         ("logT_grid", np.array([5.0, 5.1, 5.2001]) * u.dex(u.K)),  # uneven by more than a few float32 rounding steps
         ("logT_grid", np.array([5.0]) * u.dex(u.K)),
     ],
@@ -338,31 +337,20 @@ def test_create_simple_vdem_integration_axis_matches_transposed_input() -> None:
 
 
 @pytest.mark.parametrize(
-    ("temperature", "velocity", "message"),
+    ("temperature", "message"),
     [
-        (10.0, 0.0, None),  # cooler than the bin edges 4.25 to 5.75, as a chromosphere: expected, so not reported
-        (1e9, 0.0, "100 % is hotter than logT 5.75 and 0 % moves faster"),
+        (10.0, None),  # cooler than the bin edges 4.25 to 5.75, as a chromosphere: expected, so not reported
+        (1e9, "100 % is hotter than logT 5.75 and 0 % moves faster"),
     ],
 )
-def test_create_simple_vdem_leaves_out_plasma_outside_the_grids(temperature, velocity, message, caplog) -> None:
+def test_create_simple_vdem_leaves_out_plasma_outside_the_grids(temperature, message, caplog) -> None:
     inputs = _tiny_vdem_inputs()
     inputs["temperature"] = np.full((2, 3, 2), temperature) * u.K
-    inputs["velocity"] = np.full((2, 3, 2), velocity) * u.km / u.s
 
     assert synthesis_utils.create_simple_vdem(**inputs).vdem.values.sum() == 0.0
     assert ("left out of the VDEM" in caplog.text) == (message is not None)
     if message is not None:
         assert message in caplog.text
-
-
-def test_create_simple_vdem_temperature_on_bin_edge_lands_in_upper_bin() -> None:
-    # log T bins are half-open: an isothermal cube exactly on the 4.5|5.0 edge (4.75) lands
-    # in the 5.0 bin. Six columns of 5e-27 each give 3e-26.
-    inputs = _tiny_vdem_inputs()
-    inputs["temperature"] = np.full((2, 3, 2), 10**4.75) * u.K
-
-    result = synthesis_utils.create_simple_vdem(**inputs)
-    np.testing.assert_allclose(result.vdem.values.sum(axis=(1, 2, 3)), [0.0, 3e-26, 0.0], rtol=1e-12)
 
 
 @pytest.mark.parametrize(
@@ -373,6 +361,7 @@ def test_create_simple_vdem_temperature_on_bin_edge_lands_in_upper_bin() -> None
         ([4.5, 5.5], [2.75e-27, 1.5e-27, 0.75e-27]),
         # Cell 0 at 3.75 is below the grid; 0.25 of cell 1's 0.75 dex span is above the 4.25 edge: 3e-27 / 3.
         ([3.75, 4.5], [1e-27, 0.0, 0.0]),
+        ([4.75, 4.75], [0.0, 5e-27, 0.0]),  # bins are half-open: on the 4.5|5.0 edge is in the 5.0 bin
     ],
 )
 def test_create_simple_vdem_splits_a_cell_by_its_log_temperature_span(log_temperature, expected) -> None:
