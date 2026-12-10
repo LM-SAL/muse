@@ -555,10 +555,9 @@ def test_resuming_ci_checks_the_physical_wavelength_limits(inputs, tmp_path, mon
 @pytest.mark.usefixtures("line_list_calls")
 def test_a_resumed_call_refuses_imager_products_of_the_earlier_layout(inputs, tmp_path, monkeypatch):
     options = {"include_continuum": False, "skip_existing": True}
-    plan = products_module._Run.plan
     with monkeypatch.context() as earlier:
         # as when the imager response was one summed entry: the digest held the options of the call alone
-        earlier.setattr(products_module._Run, "plan", lambda run, names_of, _settings_of: plan(run, names_of))
+        earlier.setattr(products_module, "_IMAGER_ENTRIES", {})
         _ci(inputs, tmp_path, **options)
 
     with pytest.raises(ValueError, match="made with other settings"):

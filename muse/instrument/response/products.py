@@ -64,6 +64,9 @@ _DOPPLER_VELOCITY = np.arange(-1000, 1010, 10) * u.km / u.s
 _CONTINUUM_DOPPLER_VELOCITY = np.arange(-1000, 1001, 200) * u.km / u.s
 _ANGSTROM = {"units": str(u.AA)}
 _VERSION_ATTRS = ("chianti_version", "chiantipy_version", "fiasco_version")
+# What an imager product holds along line, in its settings digest: one made when the imager response was a single
+# summed entry is not kept as this call's.
+_IMAGER_ENTRIES = {"imager_response_entries": "the lines and each continuum component"}
 
 
 @u.quantity_input(doppler_velocity=u.km / u.s, line_list_wavelength_range=u.AA)
@@ -491,12 +494,8 @@ def generate_ci_responses(
                 "response_DN": (f"ci_{_channel(area)}", "_DN"),
             }
 
-        def settings_of(_area: xr.Dataset) -> dict:
-            # What a product holds along line: one made when the imager response was a single
-            # summed entry is not kept as this call's.
-            return {"imager_response_entries": "the lines and each continuum component"}
-
-        for abundance, tasks in run.plan(names_of, settings_of).items():
+        run._shaping.update(_IMAGER_ENTRIES)
+        for abundance, tasks in run.plan(names_of).items():
             line_list = load_line_list(abundance) if tasks else None
             for area, plasma_point, names in tasks:
                 continuum = None
@@ -617,17 +616,14 @@ class _Run:
         """
         return load(self.cache_directory, **self._cache_options, **kwargs)
 
-    def plan(
-        self, names_of: Callable[[xr.Dataset], dict], settings_of: Callable[[xr.Dataset], dict] | None = None
-    ) -> dict[str, list[tuple]]:
+    def plan(self, names_of: Callable[[xr.Dataset], dict]) -> dict[str, list[tuple]]:
         """
         Name every product, and return per abundance the ``(effective area, plasma
         point, names)`` of every group with a product missing.
 
         ``names_of(area)`` maps a key of the caller's choice to the ``(prefix, units
-        tag)`` of each product; ``settings_of(area)`` gives what else shapes them, such
-        as what an imager response holds along ``line``. A name is a product's path
-        below the output directory, without suffix.
+        tag)`` of each product. A name is a product's path below the output directory,
+        without suffix.
         """
         tasks = {
             abundance: [
@@ -653,7 +649,7 @@ class _Run:
             raise ValueError(msg)
         for group in tasks.values():
             for area, _, names in group:
-                digest = self._settings_digest(area, settings_of(area) if settings_of else {})
+                digest = self._settings_digest(area)
                 self._settings_digests.update(dict.fromkeys(names.values(), digest))
         for name in every_name:
             kept = self._paths[name] = self.output_directory / f"{name}.zarr.zip"
@@ -687,14 +683,13 @@ class _Run:
             for abundance, group in tasks.items()
         }
 
-    def _settings_digest(self, area: xr.Dataset, per_area: dict) -> str:
+    def _settings_digest(self, area: xr.Dataset) -> str:
         """
         A digest of all that shapes a product of ``area``.
         """
         detector = {name: area.attrs.get(name) for name in _DETECTOR_ATTRS}
         values = {
             **self._shaping,
-            **per_area,
             "effective_area": [area.effective_area, area.effective_area.attrs.get("units"), detector],
         }
         digest = hashlib.sha256()
