@@ -40,33 +40,6 @@ def _chain_steps(old_unit: u.UnitBase, new_unit: u.UnitBase) -> tuple[float, flo
     return photon_steps, electron_steps, dn_steps
 
 
-def _detector_chain_factor(
-    old_unit: u.UnitBase,
-    new_unit: u.UnitBase,
-    photon_energy: u.Quantity,
-    pair_energy: u.Quantity | None,
-    gain: u.Quantity | None,
-) -> u.Quantity:
-    """
-    The factor that converts ``old_unit`` to ``new_unit`` along the detector chain
-    energy -> photon -> electron -> data number (DN).
-
-    ``pair_energy`` and ``gain`` are read only when their step is taken.
-    """
-    photon_steps, electron_steps, dn_steps = _chain_steps(old_unit, new_unit)
-    factor = (1 / photon_energy) ** photon_steps
-    for name, value, steps in (("pair_energy", pair_energy, electron_steps), ("gain", gain, dn_steps)):
-        # A zero would give an infinite flux and a negative value a negative one, without an error.
-        if steps and not np.all(np.isfinite(value.value) & (value.value > 0)):
-            msg = f"{name} must be finite and positive, got {value}"
-            raise ValueError(msg)
-    if electron_steps:
-        factor = factor * ((photon_energy * u.ph / pair_energy).to(u.electron) / u.ph) ** electron_steps
-    if dn_steps:
-        factor = factor * (1 / gain) ** dn_steps
-    return factor
-
-
 def _calibration(
     dataset: xr.Dataset, name: str, value: u.Quantity | None, unit: u.UnitBase, like: xr.DataArray, label: str
 ) -> xr.DataArray | None:
@@ -112,13 +85,15 @@ def _chain_conversion(
     wavelength: xr.DataArray,
     pair_energy: xr.DataArray | None,
     gain: xr.DataArray | None,
-) -> tuple[u.Quantity, tuple[str, ...]]:
+    scale: u.Quantity | float = 1.0,
+) -> xr.DataArray:
     """
-    The factor of `_detector_chain_factor` for ``variable`` and the dimensions it is on.
+    ``variable`` times ``scale``, converted from ``old_unit`` to ``new_unit`` along the
+    detector chain energy -> photon -> electron -> data number (DN).
 
     The wavelength (Angstrom), the pair energy (eV / electron) and the gain (electron /
     DN) are paired by dimension name, and each must lie along dimensions of
-    ``variable``.
+    ``variable``; the pair energy and the gain are read only when their step is taken.
     """
     given = {"pair_energy": pair_energy, "gain": gain}
     wavelength, *rest = xr.broadcast(wavelength, *(array for array in given.values() if array is not None))
@@ -126,15 +101,29 @@ def _chain_conversion(
         msg = f"the wavelength, gain or pair_energy lies along {beside}, which {label} does not have"
         raise ValueError(msg)
     on = dict(zip((name for name, array in given.items() if array is not None), rest, strict=True))
+    pair_energy = on["pair_energy"].values * u.eV / u.electron if "pair_energy" in on else None
+    gain = on["gain"].values * u.electron / u.DN if "gain" in on else None
     photon_energy = (const.h * const.c / (wavelength.values * u.AA)).to(u.erg) / u.ph
-    factor = _detector_chain_factor(
-        old_unit,
-        new_unit,
-        photon_energy,
-        on["pair_energy"].values * u.eV / u.electron if "pair_energy" in on else None,
-        on["gain"].values * u.electron / u.DN if "gain" in on else None,
-    )
-    return factor, wavelength.dims
+    photon_steps, electron_steps, dn_steps = _chain_steps(old_unit, new_unit)
+    factor = (1 / photon_energy) ** photon_steps
+    for name, value, steps in (("pair_energy", pair_energy, electron_steps), ("gain", gain, dn_steps)):
+        # A zero would give an infinite flux and a negative value a negative one, without an error.
+        if steps and not np.all(np.isfinite(value.value) & (value.value > 0)):
+            msg = f"{name} must be finite and positive, got {value}"
+            raise ValueError(msg)
+    if electron_steps:
+        factor = factor * ((photon_energy * u.ph / pair_energy).to(u.electron) / u.ph) ** electron_steps
+    if dn_steps:
+        factor = factor * (1 / gain) ** dn_steps
+    # Last: multiplied in first, the scale moves the last bits of the chain's product.
+    factor = scale * factor
+    try:
+        residual = (1.0 * old_unit * factor.unit).to_value(new_unit)
+    except u.UnitConversionError as exc:
+        msg = f"{label} units {old_unit} are not convertible to {new_unit} along the detector chain"
+        raise ValueError(msg) from exc
+    converted = variable * xr.DataArray(factor.value * residual, dims=wavelength.dims)
+    return converted.assign_attrs({**variable.attrs, "units": str(new_unit)})
 
 
 @format_docstring(
@@ -250,22 +239,14 @@ def transform_response_units(
     gain = gain_on.values * u.electron / u.DN if gain is None else gain
     pair_energy = pair_energy_on.values * u.eV / u.electron if pair_energy is None else pair_energy
 
-    factor, dims = _chain_conversion(
-        old_unit, new_unit, response[variable], f"response.{variable}", wavelength, pair_energy_on, gain_on
-    )
+    per_pixel = 1.0
     if pixel_steps := _unit_power(new_unit, u.sr) - _unit_power(old_unit, u.sr):
         # Read only for this step: add_history records them, and the response may state another imager's pixel.
         pixel_width = _required(defaults, f"pixel_width_{suffix}") if pixel_width is None else pixel_width
         pixel_height = _required(defaults, f"pixel_height_{suffix}") if pixel_height is None else pixel_height
-        factor = (pixel_width * pixel_height).to(u.sr) ** pixel_steps * factor
-    try:
-        residual = (1.0 * old_unit * factor.unit).to_value(new_unit)
-    except u.UnitConversionError as exc:
-        msg = f"response.{variable} units {old_unit} are not convertible to {new_unit}"
-        raise ValueError(msg) from exc
-
-    converted = (response[variable] * xr.DataArray(factor.value * residual, dims=dims)).assign_attrs(
-        {**response[variable].attrs, "units": str(new_unit)}
+        per_pixel = (pixel_width * pixel_height).to(u.sr) ** pixel_steps
+    converted = _chain_conversion(
+        old_unit, new_unit, response[variable], f"response.{variable}", wavelength, pair_energy_on, gain_on, per_pixel
     )
     result = response.assign({variable: converted}).assign_coords(stated)
     add_history(result, locals(), transform_response_units)
@@ -381,20 +362,8 @@ def transform_flux_units(
         gain = gain_on.values * u.electron / u.DN
     if pair_energy is None and pair_energy_on is not None:
         pair_energy = pair_energy_on.values * u.eV / u.electron
-    factor, dims = _chain_conversion(
+    flux = _chain_conversion(
         old_unit, new_unit, spectrum.flux, "spectrum.flux", photon_wavelength, pair_energy_on, gain_on
-    )
-    try:
-        residual = (1.0 * old_unit * factor.unit).to_value(new_unit)
-    except u.UnitConversionError as exc:
-        msg = (
-            f"spectrum.flux units {old_unit} are not convertible to {new_unit} "
-            "along the detector chain photon -> electron -> DN"
-        )
-        raise ValueError(msg) from exc
-
-    flux = (spectrum.flux * xr.DataArray(factor.value * residual, dims=dims)).assign_attrs(
-        {**spectrum.flux.attrs, "units": str(new_unit)}
     )
     result = spectrum.assign(flux=flux).assign_coords(stated)
     add_history(result, locals(), transform_flux_units)
