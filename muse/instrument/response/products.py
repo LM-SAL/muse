@@ -196,7 +196,8 @@ def generate_sg_responses(
         "minimum_abundance": minimum_abundance,
     }
     with _limited_threads(threads):
-        run = _Run(generate_sg_responses, settings, call_inputs)
+        doppler_velocity = _or_default(doppler_velocity, _DOPPLER_VELOCITY)
+        run = _Run(generate_sg_responses, settings, call_inputs, doppler_velocity)
         _require_sg_files(run.effective_areas, instrument_defaults)
         if not isinstance(maximum_contaminants, Integral):
             msg = f"maximum_contaminants must be an integer, got {maximum_contaminants!r}"
@@ -214,7 +215,6 @@ def generate_sg_responses(
             transition_boosts=transition_boosts,
             transition_selection=transition_selection,
         )
-        doppler_velocity = _or_default(doppler_velocity, _DOPPLER_VELOCITY)
 
         def names_of(area: xr.Dataset) -> dict:
             channel = _channel(area)
@@ -319,10 +319,10 @@ def generate_sg_continuum_responses(
         if not wavelength_step > 0:
             msg = f"wavelength_step must be positive, got {wavelength_step}"
             raise ValueError(msg)
-        run = _Run(generate_sg_continuum_responses, settings, call_inputs)
+        doppler_velocity = _or_default(doppler_velocity, _CONTINUUM_DOPPLER_VELOCITY)
+        run = _Run(generate_sg_continuum_responses, settings, call_inputs, doppler_velocity)
         _require_sg_files(run.effective_areas, instrument_defaults)
         load_continuum = _continuum_loader(run, continuum_backend)
-        doppler_velocity = _or_default(doppler_velocity, _CONTINUUM_DOPPLER_VELOCITY)
 
         def names_of(area: xr.Dataset) -> dict:
             return {"continuum": (f"sg_{_channel(area)}_continuum_{continuum_backend}_detector", "")}
@@ -468,7 +468,8 @@ def generate_ci_responses(
         if not bin_fractional_width > 0:
             msg = f"bin_fractional_width must be positive, got {bin_fractional_width!r}"
             raise ValueError(msg)
-        run = _Run(generate_ci_responses, settings, call_inputs)
+        doppler_velocity = _or_default(doppler_velocity, _DOPPLER_VELOCITY)
+        run = _Run(generate_ci_responses, settings, call_inputs, doppler_velocity)
         _require_ci_files(run.effective_areas, instrument_defaults)
         needed_range = effective_area_wavelength_range(run.effective_areas)
         load_line_list = _line_list_loader(
@@ -481,7 +482,6 @@ def generate_ci_responses(
             transition_selection=transition_selection,
         )
         load_continuum = _continuum_loader(run, continuum_backend)
-        doppler_velocity = _or_default(doppler_velocity, _DOPPLER_VELOCITY)
 
         def names_of(area: xr.Dataset) -> dict:
             return {
@@ -556,10 +556,11 @@ class _Run:
     writing.
     """
 
-    def __init__(self, generator: Callable, settings: dict, call_inputs: dict) -> None:
+    def __init__(self, generator: Callable, settings: dict, call_inputs: dict, doppler_velocity: u.Quantity) -> None:
         """
         ``call_inputs`` is ``locals()`` at the start of ``generator``; ``settings`` go
-        into the history and the attributes of every product.
+        into the history and the attributes of every product; ``doppler_velocity`` is
+        the grid the call uses.
         """
         self.generator, self.settings = generator, settings
         self.author, self.effective_area_label = call_inputs["author"], call_inputs["effective_area_label"]
@@ -605,6 +606,8 @@ class _Run:
             # Continuum products take no line list; _line_list_loader sets the range of line products.
             "line_list_wavelength_range": None,
         }
+        # The grids used where the call left them unset: a later call may spell a default out, or the reverse.
+        self._grids_used = {"temperature": self.request.temperature, "doppler_velocity": doppler_velocity}
         self._paths = {}
         self._done = {}
         self._settings_digests = {}
@@ -651,8 +654,10 @@ class _Run:
             raise ValueError(msg)
         for group in tasks.values():
             for area, _, names in group:
-                digest = self._settings_digest(area, settings_of(area) if settings_of else {})
-                self._settings_digests.update(dict.fromkeys(names.values(), digest))
+                per_area = settings_of(area) if settings_of else {}
+                # The second is the digest that products written before the grids used were digested hold.
+                digests = self._settings_digest(area, per_area), self._settings_digest(area, per_area, as_passed=True)
+                self._settings_digests.update(dict.fromkeys(names.values(), digests))
         for name in every_name:
             kept = self._paths[name] = self.output_directory / f"{name}.zarr.zip"
             if not kept.exists():
@@ -673,7 +678,7 @@ class _Run:
                     f"this call uses {wanted} ones: use another output directory"
                 )
                 raise ValueError(msg)
-            if metadata.get("settings_digest") != self._settings_digests[name]:
+            if metadata.get("settings_digest") not in self._settings_digests[name]:
                 msg = (
                     f"the product {kept} was made with other settings than this call's, such as another grid, "
                     "effective area or line list: use another output directory"
@@ -685,13 +690,15 @@ class _Run:
             for abundance, group in tasks.items()
         }
 
-    def _settings_digest(self, area: xr.Dataset, per_area: dict) -> str:
+    def _settings_digest(self, area: xr.Dataset, per_area: dict, *, as_passed: bool = False) -> str:
         """
-        A digest of all that shapes a product of ``area``.
+        A digest of all that shapes a product of ``area``: with the grids used, or with
+        those arguments ``as_passed``, where `None` stands for a default.
         """
         detector = {name: area.attrs.get(name) for name in _DETECTOR_ATTRS}
         values = {
             **self._shaping,
+            **({} if as_passed else self._grids_used),
             **per_area,
             "effective_area": [area.effective_area, area.effective_area.attrs.get("units"), detector],
         }
@@ -715,7 +722,7 @@ class _Run:
             .assign_attrs(
                 author=self.author,
                 effective_area_label=self.effective_area_label,
-                settings_digest=self._settings_digests[name],
+                settings_digest=self._settings_digests[name][0],
                 abundance=abundance,
                 effective_area_file=area.attrs["effective_area_file"],
             )
