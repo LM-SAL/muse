@@ -20,8 +20,7 @@ def _build_spectral_response(line_list, wavelength_grid=DEFAULT_WAVELENGTH_GRID,
     The builder on the default grid, with every line as a main line unless the test
     names them.
     """
-    names = line_list.full_name.values if isinstance(line_list, xr.Dataset) else ()
-    kwargs.setdefault("main_lines", [str(name) for name in names])
+    kwargs.setdefault("main_lines", [str(name) for name in line_list.full_name.values])
     return create_spectral_response(line_list, wavelength_grid, **kwargs)
 
 
@@ -315,14 +314,10 @@ def test_a_float32_main_line_is_the_float32_sum_of_its_transitions():
     np.testing.assert_array_equal(response.spectral_response, parts[0] + parts[1] + parts[2])
 
 
-def test_no_main_lines_require_contaminant_opt_in():
-    with pytest.raises(ValueError, match="include_contaminants=True"):
-        create_spectral_response(fake_line_list(2), DEFAULT_WAVELENGTH_GRID, main_lines=None)
-
-
 @pytest.mark.parametrize(
     ("main_lines", "error", "match"),
     [
+        (None, ValueError, "include_contaminants=True"),
         ("not-a-sequence", TypeError, "sequence"),
         (["Fake Fe 0 170.600", "Fake Fe 0 170.600"], ValueError, "unique"),
         (["missing"], ValueError, "not found"),
