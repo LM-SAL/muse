@@ -263,7 +263,6 @@ def vdem_synthesis(
                 output_core_dims=[output_dims],
                 join="exact",
                 dask="allowed",
-                keep_attrs=True,
             )
             for vdem_values, detector_response in pairs
         )
