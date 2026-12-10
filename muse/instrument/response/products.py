@@ -28,6 +28,7 @@ from muse.instrument.atomic.cache import (
 )
 from muse.instrument.atomic.continuum import _centers_to_edges
 from muse.instrument.atomic.linelist import (
+    _TRANSITION_FORMAT,
     _validate_wavelength_range,
     boost_transitions,
     rank_line_list,
@@ -903,10 +904,7 @@ def _line_list_loader(
     # Before a line list is created; checked again where a transition is matched.
     for transition in (*(transition_boosts or {}), *transition_selection):
         if not isinstance(transition, tuple | list) or len(transition) != 3:
-            msg = (
-                "a transition is (ion_name, lower_level_index, upper_level_index), such as ('fe_9', 1, 13); "
-                f"got {transition!r}"
-            )
+            msg = f"{_TRANSITION_FORMAT}; got {transition!r}"
             raise ValueError(msg)
 
     def load(abundance: str) -> xr.Dataset:

@@ -33,6 +33,8 @@ __all__ = [
     "select_transitions",
 ]
 
+_TRANSITION_FORMAT = "a transition is (ion_name, lower_level_index, upper_level_index), such as ('fe_9', 1, 13)"
+
 
 def create_chianti_line_list(
     temperature: u.Quantity,
@@ -562,10 +564,7 @@ def _match_transition(line_list: xr.Dataset, transition: tuple[str, int, int]) -
     The mask of the one transition ``(ion_name, lower_level_index, upper_level_index)``.
     """
     if isinstance(transition, str) or len(transition) != 3:
-        msg = (
-            "a transition is (ion_name, lower_level_index, upper_level_index), such as ('fe_9', 1, 13); "
-            f"got {transition!r}"
-        )
+        msg = f"{_TRANSITION_FORMAT}; got {transition!r}"
         raise ValueError(msg)
     ion_name, lower, upper = transition
     matches = (
