@@ -437,31 +437,24 @@ def _rate_spectrum(units="ph / s"):
 
 
 def test_apply_exposure_time_turns_a_rate_into_counts() -> None:
-    # Half a minute of a rate per millisecond: the time is converted to the unit of the rate, and
+    # 600 microseconds of a rate per millisecond: the time is converted to the unit of the rate, and
     # recorded in seconds whatever unit it is given in.
-    spectrum = _rate_spectrum("DN / ms")
+    spectrum = _rate_spectrum("DN / ms").astype(np.float32)
 
-    out = synthesis_utils.apply_exposure_time(spectrum, 0.5 * u.min)
+    out = synthesis_utils.apply_exposure_time(spectrum, 600 * u.us)
 
     rate = np.array([[1.0, 2.0], [3.0, 4.0]])
-    np.testing.assert_allclose(out.flux.values, 30000 * rate)
+    # 0.6 is not a power of two: before #190 the flux came back float64, with other values
+    assert out.flux.dtype == np.float32
+    np.testing.assert_array_equal(out.flux.values, spectrum.flux.values * np.float32(0.6))
     assert u.Unit(out.flux.attrs["units"]) == u.DN
-    assert float(out.exposure_time) == 30.0
+    assert float(out.exposure_time) == 6e-4
     assert out.exposure_time.attrs["units"] == "s"
     assert out.attrs["history"][-1].startswith("apply_exposure_time(")
     np.testing.assert_array_equal(spectrum.flux.values, rate)
     assert spectrum.flux.attrs["units"] == "DN / ms"
     assert "exposure_time" not in spectrum.coords
     assert spectrum.attrs["history"] == ["vdem_synthesis()"]
-
-
-def test_apply_exposure_time_keeps_a_float32_flux_float32() -> None:
-    spectrum = _rate_spectrum().astype(np.float32)
-
-    out = synthesis_utils.apply_exposure_time(spectrum, 0.6 * u.s)
-
-    assert out.flux.dtype == np.float32
-    np.testing.assert_array_equal(out.flux.values, spectrum.flux.values * np.float32(0.6))
 
 
 def test_remove_exposure_time_undoes_apply_exposure_time() -> None:
