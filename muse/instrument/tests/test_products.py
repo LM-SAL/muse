@@ -527,7 +527,6 @@ def test_a_resumed_call_keeps_only_products_made_with_its_settings(inputs, tmp_p
             _sg(inputs, tmp_path / "run", pressure=pressures, **{**options, **overrides})
 
 
-@pytest.mark.usefixtures("line_list_calls")
 def test_a_resumed_call_keeps_only_products_of_a_line_list_over_its_range(inputs, tmp_path, monkeypatch):
     options = {"include_continuum": False, "skip_existing": True}
     first = _ci(inputs, tmp_path, **options)
@@ -541,7 +540,6 @@ def test_a_resumed_call_keeps_only_products_of_a_line_list_over_its_range(inputs
             _ci(inputs, tmp_path, **options, **other)
 
 
-@pytest.mark.usefixtures("line_list_calls")
 def test_a_resumed_call_refuses_imager_products_of_the_earlier_layout(inputs, tmp_path, monkeypatch):
     options = {"include_continuum": False, "skip_existing": True}
     plan = products_module._Run.plan
