@@ -224,21 +224,6 @@ def fake_vdem():
     return ds
 
 
-def fake_vdem_offgrid():
-    """
-    `fake_vdem` with the spatial grid stretched so the x/y spacing no longer matches the
-    MUSE pixel size.
-
-    This forces `match_fov` down its resample/tile path instead of the early return for
-    MUSE-sized pixels.
-    """
-    ds = fake_vdem()
-    ds = ds.assign_coords(x=ds.x.values * 2.0, y=ds.y.values * 2.0)
-    ds.x.attrs["units"] = "arcsec"
-    ds.y.attrs["units"] = "arcsec"
-    return ds
-
-
 def fake_response():
     detector_response = np.zeros((N_LINES, N_DOPPLER_VELOCITY, N_LOGT, N_SLITS, N_PIXELS))
     detector_wavelength = np.asarray([detector_wavelength_of_line(line_index) for line_index in range(N_LINES)])
