@@ -326,29 +326,25 @@ def create_simple_vdem(
             f"velocity_grid ({velocity_lower_edge:.1f} to {velocity_upper_edge:.1f} km/s); both are left out of the VDEM"
         )
 
-    vdem_ds = xr.Dataset()
-    vdem_ds["vdem"] = xr.DataArray(
-        vdem[:, ::-1],
-        dims=["logT", "doppler_velocity", "x", "y"],
+    vdem_ds = xr.Dataset(
+        {
+            "vdem": (
+                ("logT", "doppler_velocity", "x", "y"),
+                vdem[:, ::-1],
+                {"description": "VDEM(logT, doppler_velocity, x, y)", "units": "1e27 / cm5"},
+            )
+        },
         coords={
-            "logT": logT_grid,
-            "doppler_velocity": -velocity_grid[::-1],
-            "x": x,
-            "y": y,
+            "logT": ("logT", logT_grid, {"long_name": r"log$_{10}$(T)", "units": "dex(K)"}),
+            "doppler_velocity": (
+                "doppler_velocity",
+                -velocity_grid[::-1],
+                {"long_name": r"v$_{Doppler}$", "units": "km/s"},
+            ),
+            "x": ("x", x, {"long_name": "X", "units": "cm"}),
+            "y": ("y", y, {"long_name": "Y", "units": "cm"}),
         },
     )
-    vdem_ds["vdem"].attrs = {
-        "description": "VDEM(logT, doppler_velocity, x, y)",
-        "units": "1e27 / cm5",
-    }
-    vdem_ds.x.attrs["long_name"] = "X"
-    vdem_ds.y.attrs["long_name"] = "Y"
-    vdem_ds.logT.attrs["long_name"] = r"log$_{10}$(T)"
-    vdem_ds.doppler_velocity.attrs["long_name"] = r"v$_{Doppler}$"
-    vdem_ds.x.attrs["units"] = "cm"
-    vdem_ds.y.attrs["units"] = "cm"
-    vdem_ds.logT.attrs["units"] = "dex(K)"
-    vdem_ds.doppler_velocity.attrs["units"] = "km/s"
     add_history(vdem_ds, call_inputs, create_simple_vdem)
     return vdem_ds
 
