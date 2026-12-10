@@ -263,15 +263,18 @@ def _wavelength_bins(
     if (wavelength_grid is None) == (wavelength_edges is None):
         msg = "exactly one of wavelength_grid and wavelength_edges must be given"
         raise ValueError(msg)
-    if wavelength_edges is not None:
+    if wavelength_edges is None:
+        centers = wavelength_grid.to_value(u.AA)
+        _require_increasing_axis(centers, "wavelength_grid")
+        edges = _centers_to_edges(centers)
+    else:
         edges = np.asarray(wavelength_edges.to_value(u.AA), dtype=float)
-        if edges.ndim != 1 or edges.size < 2:
+        if edges.size < 2:
             msg = "wavelength_edges must hold at least two bin edges"
             raise ValueError(msg)
         _require_increasing_axis(edges, "wavelength_edges", positive=True)
-        return _wavelength_grid_in_angstrom(0.5 * (edges[1:] + edges[:-1]) * u.AA), edges
-    grid = _wavelength_grid_in_angstrom(wavelength_grid)
-    return grid, _centers_to_edges(grid.data)
+        centers = 0.5 * (edges[1:] + edges[:-1])
+    return xr.DataArray(centers, dims="wavelength_bin", attrs={"units": str(u.AA)}), edges
 
 
 def _instrumental_sigma_in_angstrom(instrumental_fwhm: u.Quantity) -> float:
@@ -344,12 +347,6 @@ def _velocity_axis(values: u.Quantity, dim: str) -> xr.DataArray:
         raise ValueError(msg)
     coordinate = xr.DataArray(values, dims=dim, attrs={"units": str(u.km / u.s)})
     return xr.DataArray(values, dims=dim, coords={dim: coordinate})
-
-
-def _wavelength_grid_in_angstrom(wavelength_grid: u.Quantity) -> xr.DataArray:
-    values = wavelength_grid.to_value(u.AA)
-    _require_increasing_axis(values, "wavelength_grid")
-    return xr.DataArray(values, dims="wavelength_bin", attrs={"units": str(u.AA)})
 
 
 def _validate_line_list(line_list: xr.Dataset) -> xr.Dataset:
