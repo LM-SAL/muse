@@ -145,10 +145,6 @@ def _chianti_bunch_to_dataset(
     import ChiantiPy.tools.io as chio
 
     ion_names = bunch.Intensity["ionS"]
-    name_info = {
-        ion: {"spectroscopic": bunch.IonInstances[ion].Spectroscopic, "Z": bunch.IonInstances[ion].Z}
-        for ion in np.unique(ion_names)
-    }
     per_transition = {
         "ion_name": ion_names,
         "wavelength": bunch.Intensity["wvl"],
@@ -156,8 +152,8 @@ def _chianti_bunch_to_dataset(
         "upper_level_label": bunch.Intensity["pretty2"],
         "lower_level_index": bunch.Intensity["lvl1"],
         "upper_level_index": bunch.Intensity["lvl2"],
-        "spectroscopic_name": np.array([name_info[ion]["spectroscopic"] for ion in ion_names]),
-        "atomic_number": np.array([name_info[ion]["Z"] for ion in ion_names]),
+        "spectroscopic_name": np.array([bunch.IonInstances[ion].Spectroscopic for ion in ion_names]),
+        "atomic_number": np.array([bunch.IonInstances[ion].Z for ion in ion_names]),
         "observed": bunch.Intensity["obs"] == "Y",
     }
     gofnt_values = bunch.Intensity["intensity"].reshape((*temperature_broadcast.data.shape, -1))
