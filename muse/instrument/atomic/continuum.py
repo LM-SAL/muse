@@ -305,20 +305,11 @@ def _continuum_dataset(
 ) -> xr.Dataset:
     plasma_dim = next(dim for dim in temperature_broadcast.dims if dim != "logT")
     coords = {"logT": ("logT", np.log10(temperature.data), {"units": str(u.dex(u.K))}), **plasma_coords}
-    density_independent = [
-        xr.DataArray(values / _NORMALIZATION, dims=("logT", "wavelength_bin")).expand_dims(
-            {plasma_dim: plasma_coords[plasma_dim][1]}
-        )
-        for values in (free_free, free_bound)
-    ]
-    components = [
-        *density_independent,
-        xr.DataArray(two_photon / _NORMALIZATION, dims=(plasma_dim, "logT", "wavelength_bin")),
-    ]
-    spectral_response = xr.concat(
-        [component.transpose(*temperature_broadcast.dims, "wavelength_bin") for component in components],
-        dim=xr.DataArray(list(_COMPONENTS), dims="line"),
-    ).assign_coords(coords)
+    # Free-free and free-bound are the same at every plasma point.
+    values = np.stack(np.broadcast_arrays(free_free, free_bound, two_photon)) / _NORMALIZATION
+    spectral_response = xr.DataArray(
+        values, dims=("line", plasma_dim, "logT", "wavelength_bin"), coords={"line": list(_COMPONENTS), **coords}
+    ).transpose("line", *temperature_broadcast.dims, "wavelength_bin")
     spectral_response.attrs["units"] = str(_NORMALIZATION * u.erg * u.cm**3 / u.s / u.sr / u.AA)
     continuum = xr.Dataset({"spectral_response": spectral_response}, attrs={"normalization": _NORMALIZATION, **attrs})
     return continuum.assign_coords(
