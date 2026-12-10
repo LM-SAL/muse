@@ -224,7 +224,7 @@ def _validate_wavelength_range(wavelength_range: u.Quantity | None) -> tuple[flo
 
 
 def _normalize_species_names(values: list[str] | tuple[str, ...], name: str, pattern: str) -> list[str]:
-    if isinstance(values, str) or not isinstance(values, list | tuple):
+    if not isinstance(values, list | tuple):
         msg = f"{name} must be a list of strings"
         raise TypeError(msg)
     if not values or any(not isinstance(value, str) or not value.strip() for value in values):
