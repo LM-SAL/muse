@@ -32,8 +32,6 @@ class FrozenDict(dict):
 
     __setitem__ = _readonly
     __delitem__ = _readonly
-    __or__ = _readonly
-    __ror__ = _readonly
     __ior__ = _readonly
     clear = _readonly
     pop = _readonly
