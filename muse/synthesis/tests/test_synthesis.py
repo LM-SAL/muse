@@ -140,13 +140,16 @@ def test_vdem_synthesis_keeps_conflicting_coords_from_raster_except_on_response_
     np.testing.assert_array_equal(one_slit.slit, response.slit[[3]])
 
 
-def test_vdem_synthesis_torch_backend_matches_numpy(response, raster) -> None:
-    pytest.importorskip("torch")
-    numpy_flux = vdem_synthesis(raster, response, backend="numpy").flux
-    accel_flux = vdem_synthesis(raster, response, backend="torch").flux
+@pytest.mark.parametrize("device", [None, pytest.param("cuda:0", marks=pytest.mark.cuda)])
+def test_vdem_synthesis_torch_backend_matches_numpy(response, raster, device) -> None:
+    torch = pytest.importorskip("torch")
+    if device and not torch.cuda.is_available():
+        pytest.skip("CUDA is not available")
+    numpy_flux = vdem_synthesis(raster, response).flux
+    torch_flux = vdem_synthesis(raster, response, device=device, backend="torch").flux
 
-    assert isinstance(accel_flux.data, np.ndarray)
-    np.testing.assert_allclose(accel_flux.values, numpy_flux.values, rtol=1e-4)
+    assert isinstance(torch_flux.data, np.ndarray)
+    np.testing.assert_allclose(torch_flux.values, numpy_flux.values, rtol=1e-5)
 
 
 def test_vdem_synthesis_torch_in_chunks_matches_one_product(response, raster, monkeypatch) -> None:
@@ -474,16 +477,6 @@ def test_vdem_synthesis_converts_wavelength_coords_to_angstrom(response, raster)
     np.testing.assert_allclose(detector_response.detector_wavelength.values, response.detector_wavelength.values)
     assert detector_response.line_wavelength.attrs["units"] == "Angstrom"
     assert detector_response.detector_wavelength.attrs["units"] == "Angstrom"
-
-
-@pytest.mark.cuda
-def test_vdem_synthesis_cuda_matches_cpu(response, raster) -> None:
-    torch = pytest.importorskip("torch")
-    if not torch.cuda.is_available():
-        pytest.skip("CUDA is not available")
-    cpu = vdem_synthesis(raster, response)
-    gpu = vdem_synthesis(raster, response, device="cuda:0", backend="torch")
-    np.testing.assert_allclose(gpu.flux.values, cpu.flux.values, rtol=1e-5, atol=1e-6)
 
 
 def test_vdem_synthesis_requires_units(response, raster) -> None:
