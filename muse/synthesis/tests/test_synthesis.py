@@ -330,35 +330,28 @@ def test_vdem_synthesis_torch_on_mps_refuses_an_all_zero_product(response, raste
         vdem_synthesis(raster, response, device="mps", backend="torch")
 
 
-@pytest.mark.skipif(not _mps_available(), reason="no MPS device")
-def test_vdem_synthesis_torch_on_mps_empties_the_cache_before_sizing_its_chunks(response, raster, monkeypatch) -> None:
+@pytest.mark.parametrize(
+    "device",
+    [
+        pytest.param("mps", marks=pytest.mark.skipif(not _mps_available(), reason="no MPS device")),
+        pytest.param("cuda", marks=pytest.mark.cuda),
+    ],
+)
+def test_vdem_synthesis_torch_empties_the_device_cache_before_sizing_its_chunks(
+    device, response, raster, monkeypatch
+) -> None:
     """
-    The MPS allocator's cached blocks count as allocated, so a solve run just before
-    would leave no budget.
-    """
-    torch = pytest.importorskip("torch")
-    calls = []
-    measure = _backends._available_memory_bytes
-    monkeypatch.setattr(torch.mps, "empty_cache", lambda: calls.append("emptied"))
-    monkeypatch.setattr(_backends, "_available_memory_bytes", lambda device: calls.append("sized") or measure(device))
-    vdem_synthesis(raster, response, device="mps", backend="torch")
-    assert calls[:2] == ["emptied", "sized"]
-
-
-@pytest.mark.cuda
-def test_vdem_synthesis_torch_on_cuda_empties_the_cache_before_sizing_its_chunks(response, raster, monkeypatch) -> None:
-    """
-    The CUDA allocator keeps the blocks a solve reserved, which mem_get_info counts as
-    used.
+    The allocator keeps the blocks a solve reserved, which count as used, so a solve run
+    just before would leave no budget.
     """
     torch = pytest.importorskip("torch")
-    if not torch.cuda.is_available():
+    if device == "cuda" and not torch.cuda.is_available():
         pytest.skip("CUDA is not available")
     calls = []
     measure = _backends._available_memory_bytes
-    monkeypatch.setattr(torch.cuda, "empty_cache", lambda: calls.append("emptied"))
+    monkeypatch.setattr(getattr(torch, device), "empty_cache", lambda: calls.append("emptied"))
     monkeypatch.setattr(_backends, "_available_memory_bytes", lambda device: calls.append("sized") or measure(device))
-    vdem_synthesis(raster, response, device="cuda", backend="torch")
+    vdem_synthesis(raster, response, device=device, backend="torch")
     assert calls[:2] == ["emptied", "sized"]
 
 
