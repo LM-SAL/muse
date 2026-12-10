@@ -90,9 +90,8 @@ def create_chianti_line_list(
     The ``XUVTOP`` environment variable must point to a local CHIANTI database.
     ChiantiPy's ``gui`` default is forced off for headless batch jobs.
     """
-    temperature, plasma_grid, wavelength_range = _validate_line_list_inputs(
-        temperature, density, pressure, wavelength_range
-    )
+    temperature, plasma_grid = _validate_plasma_inputs(temperature, density, pressure)
+    wavelength_range = _validate_wavelength_range(wavelength_range)
     minimum_abundance, element_list, ion_list = _validate_species_selection(minimum_abundance, element_list, ion_list)
 
     chiantipy_version, ch = _initialize_chianti()
@@ -210,16 +209,6 @@ def _line_list_dataset(
     in_range = (line_list.wavelength >= wavelength_range[0]) & (line_list.wavelength <= wavelength_range[1])
     # isel copies every array, gofnt included: skipped when nothing is cut.
     return line_list if bool(in_range.all()) else line_list.isel(transition=in_range)
-
-
-def _validate_line_list_inputs(
-    temperature: u.Quantity,
-    density: u.Quantity | None,
-    pressure: u.Quantity | None,
-    wavelength_range: u.Quantity | None,
-) -> tuple[xr.DataArray, xr.DataArray, tuple[float, float]]:
-    temperature, plasma_grid = _validate_plasma_inputs(temperature, density, pressure)
-    return temperature, plasma_grid, _validate_wavelength_range(wavelength_range)
 
 
 def _validate_wavelength_range(wavelength_range: u.Quantity | None) -> tuple[float, float]:
@@ -350,9 +339,8 @@ def create_fiasco_line_list(
     both.
     """
     call_inputs = dict(locals())
-    temperature, plasma_grid, wavelength_range = _validate_line_list_inputs(
-        temperature, density, pressure, wavelength_range
-    )
+    temperature, plasma_grid = _validate_plasma_inputs(temperature, density, pressure)
+    wavelength_range = _validate_wavelength_range(wavelength_range)
     if ion_list is not None:
         ion_list = _normalize_species_names(ion_list, "ion_list", r"[a-z]{1,2}_[1-9][0-9]*d?")
     minimum_abundance = float(minimum_abundance)
