@@ -298,21 +298,16 @@ def test_selection_preserves_order_groups_duplicates_and_hides_contaminants_by_d
     )
 
 
-def test_a_float32_main_line_is_the_float32_sum_of_its_transitions():
-    line_list = fake_line_list(wavelength=[171.0, 171.0, 171.0])
+def test_a_float32_line_list_gives_a_float32_response():
+    line_list = fake_line_list(2)
     line_list = line_list.assign(
-        gofnt=line_list.gofnt.astype(np.float32),
-        wavelength=line_list.wavelength.astype(np.float32),
-        full_name=("transition", ["Fe 171.0"] * 3),
+        gofnt=line_list.gofnt.astype(np.float32), wavelength=line_list.wavelength.astype(np.float32)
     )
-    kwargs = {"main_lines": ["Fe 171.0"], "doppler_velocity": DOPPLER_VELOCITY}
 
-    response = _build_spectral_response(line_list, **kwargs)
-    parts = [_build_spectral_response(line_list.isel(transition=[i]), **kwargs).spectral_response for i in range(3)]
+    response = _build_spectral_response(line_list)
 
     assert response.spectral_response.dtype == np.float32
     assert response.line_wavelength.dtype == np.float64
-    np.testing.assert_array_equal(response.spectral_response, parts[0] + parts[1] + parts[2])
 
 
 def test_no_main_lines_require_contaminant_opt_in():

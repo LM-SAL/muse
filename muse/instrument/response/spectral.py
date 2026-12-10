@@ -202,7 +202,6 @@ def create_spectral_response(
     summed, template = _summed_gaussians(
         row,
         len(names),
-        len(main_lines),
         wavelength_grid,
         line_centers,
         line_widths,
@@ -437,7 +436,6 @@ def _validate_main_lines(line_names: tuple[str, ...], main_lines: Sequence[str])
 def _summed_gaussians(
     row: np.ndarray,
     n_rows: int,
-    n_main: int,
     wavelength_grid: xr.DataArray,
     line_centers: xr.DataArray,
     line_widths: xr.DataArray,
@@ -449,8 +447,7 @@ def _summed_gaussians(
     area_at_center: xr.DataArray | None = None,
 ) -> tuple[np.ndarray, xr.DataArray]:
     """
-    Sum each transition's Gaussian into its row, ``row[i]``; rows below ``n_main`` are
-    main lines.
+    Sum each transition's Gaussian into its row, ``row[i]``.
 
     Returns the sums along a leading row axis and a trailing ``wavelength_bin`` axis,
     and a template with the dimensions and coordinates of one line between them.
@@ -502,9 +499,6 @@ def _summed_gaussians(
             )
         if area:
             block = block * area[0][i][..., None]
-        if row[i] < n_main:
-            # Each transition of a main line is a response of its own, in gofnt's dtype; contaminants add unrounded.
-            block = block.astype(summed.dtype, copy=False)
         summed[row[i], ..., start:stop] += block
     return summed, template
 
