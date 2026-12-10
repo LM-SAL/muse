@@ -391,7 +391,7 @@ def read_responses(
     datasets = []
     for response_file in response_files:
         dataset = read_response(
-            Path(response_file),
+            response_file,
             logT=logT,
             doppler_velocity=doppler_velocity,
             number_of_slits=number_of_slits,

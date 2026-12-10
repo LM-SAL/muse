@@ -19,13 +19,12 @@ from muse.variables_schema import InstrumentDefaults, _required
 __all__ = ["transform_flux_units", "transform_response_units"]
 
 
-def _unit_power(unit: u.UnitBase | str, base: u.UnitBase) -> float | Fraction:
+def _unit_power(unit: u.UnitBase, base: u.UnitBase) -> float | Fraction:
     """
     The exponent of ``base`` in ``unit``, zero when absent.
 
     A `fractions.Fraction` exponent passes through so the unit arithmetic stays exact.
     """
-    unit = u.Unit(unit)
     return unit.powers[unit.bases.index(base)] if base in unit.bases else 0
 
 
