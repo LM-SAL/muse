@@ -48,35 +48,25 @@ def test_match_fov_only_relabels_a_field_on_the_pixel_grid_in_any_unit(vdem) -> 
     np.testing.assert_array_equal(out.x.values, np.arange(WIDTH) * DEFAULTS_MUSE.pixel_width_SG.value)
 
 
-def test_match_fov_returns_a_field_on_the_pixel_grid_with_float32_labels(vdem) -> None:
-    # float32 puts its steps up to about 2e-5 off the pixel size, far above float64 round-off.
-    in_float32 = vdem.assign_coords(
-        x=("x", vdem.x.values.astype(np.float32), {"units": "arcsec"}),
-        y=("y", vdem.y.values.astype(np.float32), {"units": "arcsec"}),
-    )
-
-    assert match_fov(in_float32) is in_float32
-
-
-def test_match_fov_returns_input_for_single_y_row(vdem) -> None:
-    # x matches the MUSE pixel size and there is only one y row, so dy cannot be
-    # measured: match_fov accepts on the x match alone and returns the input.
-    single_row = vdem.isel(y=[0])
-    assert match_fov(single_row) is single_row
-
-
-def test_match_fov_without_tiling_returns_input_for_single_x_column(vdem) -> None:
-    # Only one x column, so dx cannot be measured: match_fov checks dy alone and,
-    # since it matches the MUSE pixel size and needs no tiling, returns the input.
-    single_column = vdem.isel(x=[0])
-    assert match_fov(single_column, extent="crop") is single_column
-
-
-def test_match_fov_does_not_return_input_when_only_one_axis_qualifies(vdem) -> None:
-    # dy is off the MUSE pixel size, so the x match alone must not accept.
-    source = vdem.assign_coords(y=vdem.y * 3.0)
-
-    assert match_fov(source) is not source
+@pytest.mark.parametrize(
+    ("select", "options", "returned"),
+    [
+        # float32 puts the steps up to about 2e-5 off the pixel size, far above float64 round-off
+        (lambda v: v.assign_coords(x=v.x.astype(np.float32), y=v.y.astype(np.float32)), {}, True),
+        # one row: dy cannot be measured, so the x match decides
+        (lambda v: v.isel(y=[0]), {}, True),
+        # one column: dx cannot be measured, so dy decides, and "crop" does not widen it
+        (lambda v: v.isel(x=[0]), {"extent": "crop"}, True),
+        # narrower than the field of view, but "keep" leaves the width alone
+        (lambda v: v.isel(x=slice(0, 100)), {"extent": "keep"}, True),
+        # dy is off the pixel size, so the x match alone must not accept
+        (lambda v: v.assign_coords(y=v.y * 3.0), {}, False),
+    ],
+    ids=["float32_labels", "single_y_row", "single_x_column", "narrower_with_keep", "only_one_axis_qualifies"],
+)
+def test_match_fov_returns_an_input_on_the_pixel_grid_as_it_is(vdem, select, options, returned) -> None:
+    source = select(vdem)
+    assert (match_fov(source, **options) is source) is returned
 
 
 def test_match_fov_keeps_an_axis_on_the_grid_when_the_other_is_resampled(vdem) -> None:
@@ -175,14 +165,6 @@ def test_match_fov_constant_mode_pads_with_zeros(vdem_offgrid) -> None:
     np.testing.assert_array_equal(out.vdem.isel(x=slice(resampled_width, None)).values, 0.0)
     # only the padding is zero: the resampled field in front of it keeps its emission
     assert float(out.vdem.isel(x=slice(0, resampled_width)).sum()) > 0
-
-
-def test_match_fov_without_extent_match_returns_input_at_pixel_size(vdem) -> None:
-    # With the width left alone, an input already at MUSE resolution needs no work
-    # at all, even one narrow enough that the tiling path would extend it.
-    narrower = vdem.isel(x=slice(0, 100))
-
-    assert match_fov(narrower, extent="keep") is narrower
 
 
 def test_match_fov_rejects_invalid_extent(vdem) -> None:
