@@ -22,10 +22,6 @@ def _pressure(values):
     return values * u.K / u.cm**3
 
 
-def _density(values):
-    return values * u.cm**-3
-
-
 def fake_line_list_backend(temperature, *, density=None, pressure=None, **_kwargs):
     """
     Three lines on the requested grids, the same at every plasma point.
@@ -66,7 +62,7 @@ def continuum_calls(monkeypatch):
 @pytest.mark.usefixtures("line_list_calls", "continuum_calls")
 def test_the_file_names_say_what_the_files_hold(tmp_path):
     # The ends are not rounded: 25.4-900 must not find the list of 25-900.
-    load_or_create_line_list(tmp_path, **{**LINE_LIST, "wavelength_range": [25.4, 900] * u.AA}, density=_density([1e9]))
+    load_or_create_line_list(tmp_path, **{**LINE_LIST, "wavelength_range": [25.4, 900] * u.AA}, density=[1e9] / u.cm**3)
     load_or_create_continuum(tmp_path, **CONTINUUM, pressure=_pressure([3e15]))
 
     assert sorted(path.name for path in tmp_path.iterdir()) == [
