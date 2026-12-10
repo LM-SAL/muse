@@ -205,6 +205,7 @@ jobs:
         - linux: py314
         - windows: py313
         - macos: py313
+        - linux: py313-oldestdeps
 
   docs:
     needs: [core]
