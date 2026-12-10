@@ -630,7 +630,7 @@ def sum_lines_per_channel(data: xr.Dataset, *, sum_slits: bool = False) -> xr.Da
     # placeholder keeps each one's place in the order, so that the selection copies none of them.
     summed_names = [name for name, variable in data.data_vars.items() if "line" in variable.dims]
     placeholders = data.assign(dict.fromkeys(summed_names, ((), 0)))
-    result = placeholders.isel(line=first_line).swap_dims(line="channel").drop_vars("line")
+    result = placeholders.isel(line=first_line).swap_dims(line="channel").drop_vars("line", errors="ignore")
     for name in summed_names:
         variable = data[name]
         summed = variable.groupby("channel").sum(skipna=False, keep_attrs=True)
