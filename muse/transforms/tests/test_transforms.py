@@ -220,7 +220,7 @@ def test_match_fov_crops_y_to_y_pixels(vdem) -> None:
     np.testing.assert_array_equal(out.vdem.values, vdem.vdem.isel(y=slice(0, 20)).values)
 
 
-def test_match_fov_extends_y_to_y_pixels_when_tiling(vdem) -> None:
+def test_match_fov_extends_y_to_y_pixels(vdem) -> None:
     # Rows are extended as x is: "wrap" repeats the field.
     out = match_fov(vdem, y_pixels=40)
 

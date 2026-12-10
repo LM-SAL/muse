@@ -87,8 +87,7 @@ def test_wavelength_to_doppler_normalizes_units() -> None:
 
 
 def test_moments_pipeline_keeps_dask_inputs_lazy(response, raster) -> None:
-    # Spectra opened with chunks="auto" (see example 06) must stay lazy through
-    # wavelength_to_doppler and calculate_moments and match the eager results.
+    # Spectra read with chunked=True, as example 06 reads them, stay lazy through both calls and match the eager ones.
     def moments(vdem):
         # Keep slit so detector_wavelength survives for wavelength_to_doppler.
         spectrum = vdem_synthesis(
