@@ -350,11 +350,8 @@ def _velocity_axis(values: u.Quantity, dim: str) -> xr.DataArray:
 
 
 def _validate_line_list(line_list: xr.Dataset) -> xr.Dataset:
-    if "trans_index" in line_list.dims:
-        msg = "line_list lies along trans_index, as muse 0.3 wrote line lists: rename that dimension to transition"
-        raise ValueError(msg)
     if "transition" not in line_list.dims:
-        msg = "line_list must lie along a transition dimension, as the line-list builders write it"
+        msg = "line_list must lie along a transition dimension, which muse 0.3 named trans_index"
         raise ValueError(msg)
     if line_list.sizes["transition"] == 0:
         msg = "line_list must not be empty"
@@ -362,9 +359,6 @@ def _validate_line_list(line_list: xr.Dataset) -> xr.Dataset:
     missing = [name for name in ("wavelength", "atomic_number", "gofnt", "full_name") if name not in line_list]
     if missing:
         msg = f"line_list is missing required variables: {', '.join(missing)}"
-        raise ValueError(msg)
-    if "logT" not in line_list.coords:
-        msg = "line_list must include a logT coordinate"
         raise ValueError(msg)
     if "logT" not in line_list.gofnt.dims:
         msg = "line_list.gofnt must include a logT dimension"

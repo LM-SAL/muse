@@ -200,7 +200,7 @@ def test_effective_area_is_validated(effective_area, match):
 @pytest.mark.parametrize(
     ("line_list", "match"),
     [
-        (fake_line_list(2).rename({"transition": "trans_index"}), r"trans_index, as muse 0\.3 wrote line lists"),
+        (fake_line_list(2).rename({"transition": "trans_index"}), r"muse 0\.3 named trans_index"),
         (fake_line_list(1).squeeze("transition"), "must lie along a transition dimension"),
         (fake_line_list(0), "must not be empty"),
         (fake_line_list(1).drop_vars("atomic_number"), "missing required variables: atomic_number"),
