@@ -315,9 +315,6 @@ def align_response_and_vdem(
     if "detector_response" not in response:
         msg = "response must contain detector_response"
         raise ValueError(msg)
-    if "vdem" not in vdem:
-        msg = "vdem must contain vdem"
-        raise ValueError(msg)
 
     matched_response = response
     matched_vdem = vdem
