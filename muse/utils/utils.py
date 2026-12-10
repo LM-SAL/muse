@@ -278,10 +278,6 @@ def _array_summary(array: np.ndarray | da.Array | xr.DataArray, unit: str) -> st
 def _attr_safe(value: object) -> str | int | float | list | None:
     """
     ``value`` in a form both netCDF4 and Zarr v3 store, or `None` to skip it.
-
-    ``str``, ``int``, ``float`` and lists of them pass; a scalar ``Quantity`` becomes
-    ``"<value> <unit>"``, a ``bool`` an ``int``, an array of up to 8 elements a list and
-    a mapping one text of ``key=value`` pairs, written as in the history entry.
     """
     # A Dataset is a mapping too, of variables in no fixed order: skipped, as a DataArray is.
     if isinstance(value, Mapping) and not isinstance(value, xr.Dataset):
@@ -461,8 +457,6 @@ def _to_zarr(dataset: xr.Dataset, destination: Path, **kwargs) -> None:
     """
     Write ``dataset`` as a zarr v3 store: a directory, or one file for a ``.zip``
     destination.
-
-    ``kwargs`` go to `xarray.Dataset.to_zarr`.
     """
     options = {"mode": "w", "zarr_format": 3, "consolidated": False, **kwargs}
     if destination.suffix.lower() != ".zip":
