@@ -711,8 +711,9 @@ class _Run:
             logger.info(f"Keeping the existing {self._done[name].name}")
             return
         # One dimension order for every product, whatever order its parts came in.
+        # Without the area's scalar channel: it would clash with the channel a detector response carries along line.
         dataset = (
-            dataset.assign(effective_area=_curve(area))
+            dataset.assign(effective_area=area.effective_area.reset_coords("channel", drop=True))
             .transpose("line", "doppler_velocity", "logT", self.request.plasma_dim, ..., missing_dims="ignore")
             .assign_attrs(
                 author=self.author,
@@ -755,7 +756,6 @@ def _write_sg_products(
     Write the products of one SG channel at one plasma point.
     """
     channel = _channel(area) * u.AA
-    curve = _curve(area)
     grid = _sg_waveband_grid(_channel(area), instrument_defaults)
 
     def photon_response(lines: xr.Dataset, **kwargs) -> xr.Dataset:
@@ -791,7 +791,7 @@ def _write_sg_products(
     in_waveband = (
         (line_list.wavelength >= lower) & (line_list.wavelength <= upper) & ~line_list.full_name.isin(main_lines)
     )
-    ranked = rank_line_list(line_list.isel(transition=in_waveband.values), curve).isel(
+    ranked = rank_line_list(line_list.isel(transition=in_waveband.values), area).isel(
         transition=slice(maximum_contaminants)
     )
     if ranked.sizes["transition"] == 0:
@@ -828,8 +828,7 @@ def _write_ci_products(
     The waveband cube and the imager response of one channel at one plasma point.
     """
     channel = _channel(area) * u.AA
-    curve = _curve(area)
-    edges = create_log_wavelength_edges(curve.wavelength.values[[0, -1]] * u.AA, bin_fractional_width)
+    edges = create_log_wavelength_edges(area.wavelength.values[[0, -1]] * u.AA, bin_fractional_width)
     ranked = rank_line_list(line_list, area).isel(transition=slice(maximum_lines))
     cube = create_spectral_response(
         ranked,
@@ -853,11 +852,7 @@ def _write_ci_products(
         versions = {f"continuum_{key}": value for key, value in continuum.attrs.items() if key in _VERSION_ATTRS}
         # join="exact": a continuum on another grid than the lines raises instead of filling NaN.
         cube = xr.concat(
-            [cube, folded.transpose(*cube.spectral_response.dims, "bound", missing_dims="ignore")],
-            dim="line",
-            data_vars="all",
-            combine_attrs="override",
-            join="exact",
+            [cube, folded], dim="line", data_vars="all", combine_attrs="override", join="exact"
         ).assign_attrs(versions)
         # The attributes are the lines'; the calls that made the continuum join the history here.
         _inherit_history(cube, folded)
@@ -956,14 +951,6 @@ def _channel(area: xr.Dataset) -> int:
     it.
     """
     return round(float(area.channel))
-
-
-def _curve(area: xr.Dataset) -> xr.DataArray:
-    """
-    The area along ``wavelength`` alone: its scalar ``channel`` would clash with the
-    ``channel`` a detector response carries along ``line``.
-    """
-    return area.effective_area.reset_coords("channel", drop=True)
 
 
 def _detector_kwargs(area: xr.Dataset, detector: str, instrument_defaults: InstrumentDefaults) -> dict[str, u.Quantity]:
