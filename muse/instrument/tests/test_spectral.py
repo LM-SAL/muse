@@ -222,18 +222,27 @@ def test_line_list_is_validated(line_list, match):
 
 
 @pytest.mark.parametrize(
-    ("name", "value"),
+    ("options", "error", "match"),
     [
-        ("instrumental_fwhm", [0.01, 0.02] * u.AA),
-        ("instrumental_fwhm", -0.01 * u.AA),
-        ("instrumental_fwhm", np.nan * u.AA),
-        ("doppler_velocity", np.array([0.0, np.nan]) * u.km / u.s),
-        ("nonthermal_velocity", np.array([-1.0, 0.0]) * u.km / u.s),
+        ({"instrumental_fwhm": [0.01, 0.02] * u.AA}, ValueError, "instrumental_fwhm"),
+        ({"instrumental_fwhm": -0.01 * u.AA}, ValueError, "instrumental_fwhm"),
+        ({"instrumental_fwhm": np.nan * u.AA}, ValueError, "instrumental_fwhm"),
+        ({"doppler_velocity": np.array([0.0, np.nan]) * u.km / u.s}, ValueError, "doppler_velocity"),
+        ({"nonthermal_velocity": np.array([-1.0, 0.0]) * u.km / u.s}, ValueError, "nonthermal_velocity"),
+        ({"main_lines": None}, ValueError, "include_contaminants=True"),
+        ({"main_lines": "not-a-sequence"}, TypeError, "sequence"),
+        ({"main_lines": ["Fake Fe 0 170.600", "Fake Fe 0 170.600"]}, ValueError, "unique"),
+        ({"main_lines": ["missing"]}, ValueError, "not found"),
+        ({"bin_method": "spline"}, ValueError, "bin_method"),
+        ({"wavelength_edges": [170.0, 171.0, 170.5] * u.AA, "wavelength_grid": None}, ValueError, "increasing"),
+        ({"wavelength_edges": [170.0, 171.0] * u.AA}, ValueError, "exactly one"),
+        ({"wavelength_grid": None}, ValueError, "exactly one"),
+        ({"wavelength_grid": 170.0 * u.AA}, ValueError, "wavelength_grid"),
     ],
 )
-def test_numeric_controls_are_validated(name, value):
-    with pytest.raises(ValueError, match=name):
-        _build_spectral_response(fake_line_list(1), **{name: value})
+def test_options_are_validated(options, error, match):
+    with pytest.raises(error, match=match):
+        _build_spectral_response(fake_line_list(2), **options)
 
 
 def test_effective_area_is_zero_outside_coverage():
@@ -314,23 +323,6 @@ def test_a_float32_main_line_is_the_float32_sum_of_its_transitions():
     np.testing.assert_array_equal(response.spectral_response, parts[0] + parts[1] + parts[2])
 
 
-@pytest.mark.parametrize(
-    ("main_lines", "error", "match"),
-    [
-        (None, ValueError, "include_contaminants=True"),
-        ("not-a-sequence", TypeError, "sequence"),
-        (["Fake Fe 0 170.600", "Fake Fe 0 170.600"], ValueError, "unique"),
-        (["missing"], ValueError, "not found"),
-    ],
-)
-def test_main_lines_validation(main_lines, error, match):
-    with pytest.raises(error, match=match):
-        _build_spectral_response(
-            fake_line_list(2),
-            main_lines=main_lines,
-        )
-
-
 def _total(response):
     return (response.spectral_response * bin_width(response)).sum("wavelength_bin")
 
@@ -392,27 +384,6 @@ def test_grid_bounds_are_halfway_between_samples():
     np.testing.assert_allclose(bin_width(response).values, 0.2)
     np.testing.assert_allclose(response.wavelength_bounds.mean("bound").values, grid.value)
     assert response.wavelength_bounds.dims == ("wavelength_bin", "bound")
-
-
-@pytest.mark.parametrize(
-    ("kwargs", "match"),
-    [
-        ({"bin_method": "spline"}, "bin_method"),
-        ({"wavelength_edges": np.array([170.0, 171.0, 170.5]) * u.AA, "wavelength_grid": None}, "increasing"),
-        ({"wavelength_edges": np.array([170.0, 171.0]) * u.AA}, "exactly one"),
-        ({"wavelength_grid": None}, "exactly one"),
-        ({"wavelength_grid": 170.0 * u.AA}, "wavelength_grid"),
-    ],
-)
-def test_rejects_bad_bins(kwargs, match):
-    line_list = fake_line_list(1)
-    arguments = {
-        "wavelength_grid": DEFAULT_WAVELENGTH_GRID,
-        "main_lines": [line_list.full_name[0].item()],
-        **kwargs,
-    }
-    with pytest.raises(ValueError, match=match):
-        create_spectral_response(line_list, **arguments)
 
 
 def test_methods_agree_on_the_fine_grid():
