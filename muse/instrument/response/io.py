@@ -176,15 +176,6 @@ def read_response(
 
     logT = _requested_axis(logT, "logT")
     doppler_velocity = _requested_axis(doppler_velocity, "doppler_velocity")
-    for name, axis in (("logT", logT), ("doppler_velocity", doppler_velocity)):
-        if axis is None:
-            continue
-        if len(axis.data) == 0:
-            msg = f"{name} array must not be empty"
-            raise ValueError(msg)
-        if not np.all(np.isfinite(axis.data)):
-            msg = f"{name} must contain only finite values"
-            raise ValueError(msg)
 
     response = _open_dataset_file(response_file, chunked=chunked)
 
@@ -242,6 +233,12 @@ def _requested_axis(axis: u.Quantity | None, name: str) -> xr.DataArray | None:
     if not isinstance(axis, u.Quantity):
         msg = f"{name} must be an astropy Quantity"
         raise TypeError(msg)
+    if axis.size == 0:
+        msg = f"{name} array must not be empty"
+        raise ValueError(msg)
+    if not np.all(np.isfinite(axis.value)):
+        msg = f"{name} must contain only finite values"
+        raise ValueError(msg)
     return xr.DataArray(np.atleast_1d(axis.value), dims=name, attrs={"units": str(axis.unit)})
 
 
@@ -255,7 +252,7 @@ def _resample_axis(response: xr.Dataset, name: str, axis: xr.DataArray | None, m
     axis_attrs = dict(response[name].attrs)
     try:
         converted = u.Unit(axis.attrs["units"]).to(response_unit, np.asarray(axis.values, dtype=float))
-    except (TypeError, ValueError, u.UnitConversionError) as exc:
+    except u.UnitConversionError as exc:
         msg = f"{name} axis units {axis.attrs['units']!r} are not convertible to the response's {response_unit}"
         raise ValueError(msg) from exc
     axis = axis.copy(data=converted)
@@ -268,16 +265,13 @@ def _resample_axis(response: xr.Dataset, name: str, axis: xr.DataArray | None, m
         if axis.size == 0:
             msg = f"Requested {name} axis has no overlap with the response range"
             raise ValueError(msg)
-    if method == "nearest":
+    nearest = response[name].sel({name: axis}, method="nearest").values
+    # On the grid to within roundoff, selection equals interpolation and reads only the needed dask slabs.
+    if method == "nearest" or np.allclose(nearest, axis.values, rtol=0.0, atol=tolerance):
         response = response.sel({name: axis}, drop=True, method="nearest")
     else:
-        nearest = response[name].sel({name: axis}, method="nearest").values
-        if np.allclose(nearest, np.asarray(axis.values, dtype=float), rtol=0.0, atol=tolerance):
-            # On the grid to within roundoff, selection equals interpolation and reads only the needed dask slabs.
-            response = response.sel({name: axis}, drop=True, method="nearest")
-        else:
-            # Clipped to the grid, as interpolating a rounding step past its end gives NaN, which becomes zero below.
-            response = response.interp({name: axis.clip(low, high)}, method=method)
+        # Clipped to the grid, as interpolating a rounding step past its end gives NaN, which becomes zero below.
+        response = response.interp({name: axis.clip(low, high)}, method=method)
     values = response.detector_response
     usable = np.isfinite(values) & (values >= 0)
     if values.chunks is None:
@@ -414,7 +408,7 @@ def read_responses(
                 logT_method=logT_method,
                 doppler_velocity_method=doppler_velocity_method,
                 chunked=chunked,
-            ).drop_vars("effective_area", errors="ignore")
+            )
             if "line" not in dataset.detector_response.dims:
                 msg = f"{response_file} has no line dimension; use read_response for a channel-summed file"
                 raise ValueError(msg)
