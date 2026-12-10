@@ -390,40 +390,27 @@ def calculate_moments(
     if doppler_name not in spectrum.coords:
         msg = f"spectrum is missing the {doppler_name!r} coordinate; run wavelength_to_doppler first to add it."
         raise ValueError(msg)
-    doppler_unit = require_unit(
-        spectrum, doppler_name, f"spectrum.{doppler_name}", coord_only=True, convertible_to=u.km / u.s
-    )
     # The sums below take raw values, which must be in km/s.
-    spectrum = spectrum.assign_coords({doppler_name: spectrum[doppler_name] * doppler_unit.to(u.km / u.s)})
-    spectrum[doppler_name].attrs["units"] = str(u.km / u.s)
-    if not set(spectrum[doppler_name].dims).issubset(spectrum[variable_name].dims):
+    velocity = coord_as_unit(spectrum, doppler_name, u.km / u.s, f"spectrum.{doppler_name}")
+    if not set(velocity.dims).issubset(spectrum[variable_name].dims):
         msg = f"spectrum.{doppler_name} dimensions must be a subset of spectrum.{variable_name} dimensions"
         raise ValueError(msg)
 
-    masked_spectrum = spectrum
+    # A Doppler coordinate that does not lie along moment_dim stays on the moments, so it is in km/s like them.
+    flux = spectrum.assign_coords({doppler_name: velocity})[variable_name]
     if maximum_doppler_velocity is not None:
         # ~(>), not <=, so a NaN Doppler velocity is kept.
-        maximum_speed = maximum_doppler_velocity.to_value(u.km / u.s)
-        masked_flux = spectrum[variable_name].where(~(np.abs(spectrum[doppler_name]) > maximum_speed), 0)
-        masked_spectrum = spectrum.assign({variable_name: masked_flux})
+        flux = flux.where(~(np.abs(velocity) > maximum_doppler_velocity.to_value(u.km / u.s)), 0)
     if peak_half_width is not None:
-        peak_index = masked_spectrum[variable_name].argmax(dim=moment_dim)
-        distance = np.abs(xr.DataArray(np.arange(masked_spectrum.sizes[moment_dim]), dims=moment_dim) - peak_index)
-        masked_spectrum = masked_spectrum.assign(
-            {variable_name: masked_spectrum[variable_name].where(distance < peak_half_width.to_value(u.pix), 0)}
-        )
-    masked_spectrum = masked_spectrum.assign(
-        {
-            variable_name: masked_spectrum[variable_name]
-            .where(masked_spectrum[variable_name] > 0, 0)
-            .assign_attrs(spectrum[variable_name].attrs)
-        }
-    )
-    zeroth = masked_spectrum[variable_name].sum(dim=moment_dim)
-    velocity = masked_spectrum[doppler_name]
+        # The peak first: a moment_dim that flux lacks is refused by argmax, which names the dimensions.
+        peak_index = flux.argmax(dim=moment_dim)
+        distance = np.abs(xr.DataArray(np.arange(flux.sizes[moment_dim]), dims=moment_dim) - peak_index)
+        flux = flux.where(distance < peak_half_width.to_value(u.pix), 0)
+    flux = flux.where(flux > 0, 0)
+    zeroth = flux.sum(dim=moment_dim)
     finite = np.isfinite(velocity)
     # Flux without a velocity counts in the 0th moment only; none left (or no flux) gives NaN, not inf.
-    weight = masked_spectrum[variable_name].where(finite, 0)
+    weight = flux.where(finite, 0)
     # A zero weight times an infinite velocity is NaN and warns on dask arrays, so zero the velocity there too.
     velocity = velocity.where(finite, 0)
     weight_sum = weight.sum(dim=moment_dim)
@@ -434,7 +421,7 @@ def calculate_moments(
     second = np.sqrt(variance.clip(min=0))
     moments = xr.Dataset({"0th": zeroth, "1st": first, "2nd": second})
     update_attrs(moments, spectrum)
-    moments["0th"].attrs = dict(masked_spectrum[variable_name].attrs)
+    moments["0th"].attrs = dict(spectrum[variable_name].attrs)
     moments["1st"].attrs["units"] = str(u.km / u.s)
     moments["2nd"].attrs["units"] = str(u.km / u.s)
     add_history(moments, locals(), calculate_moments, sources=(spectrum,))
