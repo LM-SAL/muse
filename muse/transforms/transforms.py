@@ -5,7 +5,7 @@ import astropy.units as u
 
 from muse.log import logger
 from muse.utils.documentation import format_docstring
-from muse.utils.utils import _axis_roundoff, add_history, require_unit, update_attrs
+from muse.utils.utils import _axis_roundoff, _require_increasing_axis, add_history, require_unit, update_attrs
 from muse.variables import DEFAULTS_MUSE
 
 __all__ = ["match_fov", "reshape_slit_step_to_x", "reshape_x_to_slit_step"]
@@ -81,9 +81,7 @@ def _resample_axis_to_pixel(ds: xr.Dataset, axis: str, pixel_arcsec: float, over
     coord = ds[axis]
     if coord.size <= 1:
         return ds
-    if not np.all(np.diff(coord.values) > 0):
-        msg = f"{axis} coordinate must be strictly monotonically increasing to resample onto the MUSE pixel grid"
-        raise ValueError(msg)
+    _require_increasing_axis(coord.values, f"{axis} coordinate")
     pixel = pixel_arcsec / _coord_conversion_factor(ds, axis, u.arcsec)
     span_pixels = (coord[-1].data - coord[0].data) / pixel
     n_pixels = int(np.round(span_pixels))
