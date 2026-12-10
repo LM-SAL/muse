@@ -687,9 +687,7 @@ def test_files_a_generator_cannot_use_stop_the_call_before_any_work(inputs, tmp_
         with pytest.raises(ValueError, match="is of channel 94 Angstrom; SG products exist for the MUSE channels 108"):
             generate(inputs, tmp_path / "run", effective_area_files=[other_channel])
     # an imager: any channel, but one that is not of MUSE must describe its detector
-    with pytest.raises(
-        ValueError, match=r"no channel of the MUSE imager \(195, 304\), so it must give gain and pair_energy"
-    ):
+    with pytest.raises(ValueError, match="neither the file nor instrument_defaults gives the gain, pair_energy"):
         _ci(inputs, tmp_path / "run", effective_area_files=[no_detector])
 
     assert not line_list_calls

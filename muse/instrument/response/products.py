@@ -470,7 +470,8 @@ def generate_ci_responses(
             msg = f"bin_fractional_width must be positive, got {bin_fractional_width!r}"
             raise ValueError(msg)
         run = _Run(generate_ci_responses, settings, call_inputs)
-        _require_ci_files(run.effective_areas, instrument_defaults)
+        for area in run.effective_areas:
+            _detector_kwargs(area, "CI", instrument_defaults)  # refuses a file of an unknown detector before any work
         needed_range = effective_area_wavelength_range(run.effective_areas)
         load_line_list = _line_list_loader(
             run,
@@ -996,14 +997,6 @@ def _sg_channels(instrument_defaults: InstrumentDefaults) -> tuple[int, ...]:
     return tuple(int(channel) for channel in _required(instrument_defaults, "channel_spectral_order_SG").channel.values)
 
 
-def _ci_channels(instrument_defaults: InstrumentDefaults) -> tuple[int, ...]:
-    """
-    The imager channels: those with a gain or pair energy in the defaults.
-    """
-    tables = (instrument_defaults.gain_CI, instrument_defaults.pair_energy_CI)
-    return tuple(sorted({int(channel) for table in tables if table is not None for channel in table.channel.values}))
-
-
 def _require_sg_files(effective_areas: list[xr.Dataset], instrument_defaults: InstrumentDefaults) -> None:
     sg_channels = _sg_channels(instrument_defaults)
     for area in effective_areas:
@@ -1012,20 +1005,6 @@ def _require_sg_files(effective_areas: list[xr.Dataset], instrument_defaults: In
             msg = (
                 f"{file_name} is of channel {_channel(area)} Angstrom; SG products exist for the MUSE channels "
                 f"{', '.join(map(str, sg_channels))}"
-            )
-            raise ValueError(msg)
-
-
-def _require_ci_files(effective_areas: list[xr.Dataset], instrument_defaults: InstrumentDefaults) -> None:
-    ci_channels = _ci_channels(instrument_defaults)
-    for area in effective_areas:
-        file_name = area.attrs["effective_area_file"]
-        missing = [name for name in ("gain", "pair_energy") if name not in area.attrs]
-        if missing and _channel(area) not in ci_channels:
-            msg = (
-                f"{file_name} is of channel {_channel(area)} Angstrom, which is no channel of the MUSE imager "
-                f"({', '.join(map(str, ci_channels))}), so it must give {' and '.join(missing)} in its attributes, "
-                "as create_aia_effective_area does"
             )
             raise ValueError(msg)
 
