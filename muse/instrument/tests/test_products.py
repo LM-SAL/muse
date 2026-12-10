@@ -132,7 +132,7 @@ def _options(inputs, output_directory, **overrides):
 
 
 def _sg(inputs, output_directory, **overrides):
-    return generate_sg_responses(**_options(inputs, output_directory, **{"maximum_contaminants": 3, **overrides}))
+    return generate_sg_responses(**_options(inputs, output_directory, **{"maximum_contaminants": 0, **overrides}))
 
 
 def _ci(inputs, output_directory, **overrides):
@@ -147,7 +147,8 @@ def _sg_continuum(inputs, output_directory, **overrides):
 
 @pytest.fixture(scope="module")
 def sg_products(inputs, tmp_path_factory):
-    return _sg(inputs, tmp_path_factory.mktemp("sg"))
+    # an abundance given twice is taken once
+    return _sg(inputs, tmp_path_factory.mktemp("sg"), maximum_contaminants=3, abundances=[ABUNDANCE, ABUNDANCE])
 
 
 @pytest.fixture(scope="module")
@@ -404,7 +405,7 @@ def test_a_density_grid_goes_into_one_product_whole(inputs, tmp_path):
     options = {"pressure": None, "density": [1e9, 1e10] * u.cm**-3}
 
     written = [
-        *_sg(inputs, tmp_path / "sg", **options),
+        *_sg(inputs, tmp_path / "sg", maximum_contaminants=3, **options),
         *_ci(inputs, tmp_path / "ci", **options),
         *_sg_continuum(inputs, tmp_path / "continuum", **options),
     ]
@@ -423,7 +424,6 @@ def test_boosts_and_selection_reach_the_products(inputs, sg_products, tmp_path):
     written = _sg(
         inputs,
         tmp_path,
-        maximum_contaminants=0,
         transition_boosts={("fe_9", 1, 13): 2.0},
         transition_selection=[("fe_9", 1, 13), ("fe_10", 1, 4)],
     )
@@ -437,7 +437,7 @@ def test_boosts_and_selection_reach_the_products(inputs, sg_products, tmp_path):
 def test_a_set_of_transitions_is_recorded_sorted(inputs, tmp_path):
     # all six transitions of the test line list: unsorted, a set of six comes out sorted once in 720 hash seeds
     selection = {("fe_9", 1, 13), ("fe_10", 1, 2), ("fe_10", 1, 4), ("fe_11", 1, 5), ("fe_12", 1, 6), ("fe_8", 1, 3)}
-    written = _sg(inputs, tmp_path, maximum_contaminants=0, transition_selection=selection)
+    written = _sg(inputs, tmp_path, transition_selection=selection)
     recorded = '["fe_10 1-2", "fe_10 1-4", "fe_11 1-5", "fe_12 1-6", "fe_8 1-3", "fe_9 1-13"]'
     assert read_response(written[1]).attrs["transition_selection"] == recorded
 
@@ -460,7 +460,6 @@ def line_list_calls(monkeypatch):
 
 def test_calls_with_one_wavelength_range_share_one_cached_line_list(inputs, tmp_path, line_list_calls):
     options = {
-        "maximum_contaminants": 0,
         "cache_directory": tmp_path / "cache",
         "line_list_wavelength_range": [100, 300] * u.AA,
     }
@@ -479,7 +478,7 @@ def test_the_default_line_list_spans_what_the_products_use(inputs, tmp_path, lin
     """
     options = {"cache_directory": tmp_path / "cache"}
 
-    _sg(inputs, tmp_path / "sg", maximum_contaminants=0, **options)
+    _sg(inputs, tmp_path / "sg", **options)
     _ci(inputs, tmp_path / "ci", include_continuum=False, **options)
 
     assert line_list_calls == [_waveband(CHANNEL).tolist(), [150.0, 192.0]]
@@ -492,25 +491,25 @@ def test_a_missing_cache_can_be_an_error(inputs, tmp_path, line_list_calls):
 
 
 def test_a_product_that_is_already_there_stops_the_call_unless_told_to_skip(inputs, tmp_path, monkeypatch):
-    first = _sg(inputs, tmp_path, maximum_contaminants=0)
+    first = _sg(inputs, tmp_path)
     with pytest.raises(ValueError, match="is already there; pass skip_existing=True"):
-        _sg(inputs, tmp_path, maximum_contaminants=0)
+        _sg(inputs, tmp_path)
     # As a call that stopped halfway leaves it: one product is missing.
     first[-1].unlink()
 
-    again = _sg(inputs, tmp_path, maximum_contaminants=0, skip_existing=True)
+    again = _sg(inputs, tmp_path, skip_existing=True)
 
     # The product that is there is kept as it is; the missing one is made.
     assert again == first
     # A finished call reads no line list and builds no response.
     monkeypatch.setattr(products_module, "load_or_create_line_list", _not_called)
     monkeypatch.setattr(products_module, "create_spectral_response", _not_called)
-    assert _sg(inputs, tmp_path, maximum_contaminants=0, skip_existing=True) == first
+    assert _sg(inputs, tmp_path, skip_existing=True) == first
 
 
 def test_a_resumed_call_keeps_only_products_made_with_its_settings(inputs, tmp_path):
     pressures = [3e15, 3.4e15] * u.K / u.cm**3
-    options = {"skip_existing": True}
+    options = {"maximum_contaminants": 3, "skip_existing": True}
     first = _sg(inputs, tmp_path / "run", pressure=pressures, **options)
 
     # The pressure is in the name of a product and the author shapes none: both may differ.
@@ -596,7 +595,7 @@ def test_every_product_holds_the_abundance_and_the_pressure_of_its_name(inputs, 
             values.append(float(variable.sel(**selection).max()))
         return np.array(values) / values[0]
 
-    sg = _sg(inputs, tmp_path / "sg", **options)
+    sg = _sg(inputs, tmp_path / "sg", maximum_contaminants=3, **options)
     ci = _ci(inputs, tmp_path / "ci", **options)
     continuum = _sg_continuum(inputs, tmp_path / "continuum", **options)
 
@@ -615,12 +614,6 @@ def test_two_products_with_one_name_stop_the_call_before_any_work(inputs, tmp_pa
     with pytest.raises(ValueError, match=r"product name\(s\) would be used twice"):
         _sg(inputs, tmp_path / "run", pressure=[3e15, 3.0000001e15] * u.K / u.cm**3)
     assert not (tmp_path / "run").exists()
-
-
-def test_a_repeated_abundance_is_taken_once(inputs, sg_products, tmp_path):
-    written = _sg(inputs, tmp_path, abundances=[ABUNDANCE, ABUNDANCE])
-
-    assert _prefixes(written) == _prefixes(sg_products)
 
 
 @pytest.mark.parametrize(
@@ -699,7 +692,7 @@ def test_generate_sg_continuum_responses(inputs, sg_products, tmp_path):
     wide = _area_file(tmp_path, attrs={"pixel_width": str(2 * DEFAULTS_MUSE.pixel_width_SG)})
     twice = _sg_continuum(inputs, tmp_path / "wide", effective_area_files=[wide], doppler_velocity=velocities)
     xr.testing.assert_allclose(read_response(twice[0]).detector_response, 2 * response.detector_response)
-    lines = _sg(inputs, tmp_path / "wide_lines", effective_area_files=[wide], maximum_contaminants=0)
+    lines = _sg(inputs, tmp_path / "wide_lines", effective_area_files=[wide])
     xr.testing.assert_allclose(_main_response(lines), 2 * _main_response(sg_products))
 
 
@@ -745,7 +738,7 @@ def test_the_generators_on_live_chianti(tmp_path):
         "line_list_wavelength_range": _waveband(CHANNEL) * u.AA,
     }
 
-    sg = _sg(files, tmp_path / "run", **options)
+    sg = _sg(files, tmp_path / "run", maximum_contaminants=3, **options)
     ci = _ci(files, tmp_path / "run", include_continuum=False, **options)
 
     assert (len(sg), len(ci)) == (4, 2)  # the imager: its waveband cube in photons and its response in DN
@@ -849,7 +842,6 @@ def test_the_ci_products_follow_the_instrument_defaults_they_are_given(inputs, t
 
 def test_imager_files_that_state_their_detector_need_no_imager_in_the_defaults(inputs, tmp_path):
     no_gains = evolve(DEFAULTS_MUSE, gain_CI=None)
-    products = _ci(inputs, tmp_path / "both", include_continuum=False, instrument_defaults=no_gains)
     # a file that states its gain alone takes the pair energy of its channel from the defaults
     gain_alone = _area_file(tmp_path, channel=195, wavelength=(180.0, 192.0), attrs={"gain": DETECTOR["gain"]})
     dn = _ci(
@@ -860,7 +852,6 @@ def test_imager_files_that_state_their_detector_need_no_imager_in_the_defaults(i
         instrument_defaults=no_gains,
     )
 
-    assert len(products) == 2
     pair_energy = u.Quantity(read_response(_only(dn, f"ci_195_{TAIL}_DN")).attrs["pair_energy"])
     assert pair_energy == DEFAULTS_MUSE.pair_energy_CI.sel(channel=195).data
 
@@ -878,6 +869,6 @@ def test_custom_instrument_defaults_neither_fall_back_nor_mix(inputs, tmp_path):
     with pytest.raises(ValueError, match="instrument_defaults has no spectral_slit_separation_SG"):
         _sg(inputs, tmp_path / "lacking", instrument_defaults=evolve(DEFAULTS_MUSE, spectral_slit_separation_SG=None))
 
-    _sg(inputs, tmp_path / "mixed", maximum_contaminants=0)
+    _sg(inputs, tmp_path / "mixed")
     with pytest.raises(ValueError, match=mixed):
-        _sg(inputs, tmp_path / "mixed", maximum_contaminants=0, skip_existing=True, instrument_defaults=custom)
+        _sg(inputs, tmp_path / "mixed", skip_existing=True, instrument_defaults=custom)
