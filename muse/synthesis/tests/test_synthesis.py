@@ -122,8 +122,6 @@ def test_vdem_synthesis_compares_the_shared_axes_in_one_unit() -> None:
 
 
 def test_vdem_synthesis_rejects_one_sided_index_coordinates(response, raster) -> None:
-    # A shared dim indexed on one input only bypasses join="exact" and would
-    # contract positionally against unordered labels; it must fail loudly.
     bare = response.drop_vars("logT")
 
     with pytest.raises(ValueError, match="'logT' has an index coordinate on only one input"):
@@ -131,8 +129,6 @@ def test_vdem_synthesis_rejects_one_sided_index_coordinates(response, raster) ->
 
 
 def test_vdem_synthesis_keeps_conflicting_coords_from_raster_except_on_response_only_dims(response, raster) -> None:
-    # A coord both inputs carry with different values must survive with the
-    # raster's value (pre-refactor behavior), not silently vanish.
     raster = raster.assign_coords(instrument="muse-raster")
     response = response.assign_coords(instrument="muse-response")
 
@@ -431,8 +427,6 @@ def test_vdem_synthesis_rejects_unknown_sum_over_dim(response, raster) -> None:
 
 
 def test_vdem_synthesis_rejects_the_legacy_vdop_axis(response, raster) -> None:
-    # A stray vdop is not in sum_over, so einsum would carry it into the output and contract
-    # the other input's doppler_velocity alone: no error, wrong flux. It must fail loudly.
     with pytest.raises(ValueError, match=r"vdem uses the legacy 'vdop' dimension"):
         vdem_synthesis(raster.rename(doppler_velocity="vdop"), response)
     with pytest.raises(ValueError, match=r"response uses the legacy 'vdop' dimension"):
