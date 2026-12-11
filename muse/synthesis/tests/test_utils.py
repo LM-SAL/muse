@@ -508,9 +508,10 @@ def test_sum_lines_per_channel_takes_a_channel_coordinate_read_lazily(response) 
 
 
 def test_sum_lines_per_channel_takes_a_line_dimension_without_a_coordinate(response) -> None:
+    # Without the dataset's own attributes: each call stamps its time on them.
     xr.testing.assert_identical(
-        synthesis_utils.sum_lines_per_channel(response.drop_vars("line")),
-        synthesis_utils.sum_lines_per_channel(response),
+        synthesis_utils.sum_lines_per_channel(response.drop_vars("line")).drop_attrs(deep=False),
+        synthesis_utils.sum_lines_per_channel(response).drop_attrs(deep=False),
     )
 
 
