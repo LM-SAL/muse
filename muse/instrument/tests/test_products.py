@@ -509,6 +509,34 @@ def test_a_product_that_is_already_there_stops_the_call_unless_told_to_skip(inpu
     assert _sg(inputs, tmp_path, maximum_contaminants=0, skip_existing=True) == first
 
 
+def test_a_resumed_call_may_spell_out_a_default_grid_or_leave_it_unset(inputs, tmp_path, monkeypatch):
+    monkeypatch.setitem(cache._CONTINUUM_BACKENDS, "fiasco", fake_continuum)
+    unset = {"temperature": None, "doppler_velocity": None, "skip_existing": True}
+    spelled = {
+        "temperature": products_module._TEMPERATURE,
+        "doppler_velocity": products_module._CONTINUUM_DOPPLER_VELOCITY,
+        "skip_existing": True,
+    }
+    for made_with, resumed_with in ((unset, spelled), (spelled, unset)):
+        directory = tmp_path / ("unset" if made_with is unset else "spelled")
+        first = _sg_continuum(inputs, directory, **made_with)
+        assert _sg_continuum(inputs, directory, **resumed_with) == first
+
+    digest = products_module._Run._settings_digest
+    with monkeypatch.context() as earlier:
+        # as when the digest held the arguments as passed, None for a default grid
+        earlier.setattr(
+            products_module._Run,
+            "_settings_digest",
+            lambda run, *args, **_: digest(run, *args, as_passed=True),
+        )
+        first = _sg_continuum(inputs, tmp_path / "earlier", **unset)
+    # Such a product is kept by a call that passes the same, and refused as it was by one that spells the grids out.
+    assert _sg_continuum(inputs, tmp_path / "earlier", **unset) == first
+    with pytest.raises(ValueError, match="made with other settings"):
+        _sg_continuum(inputs, tmp_path / "earlier", **spelled)
+
+
 def test_a_resumed_call_keeps_only_products_made_with_its_settings(inputs, tmp_path):
     pressures = [3e15, 3.4e15] * u.K / u.cm**3
     options = {"skip_existing": True}

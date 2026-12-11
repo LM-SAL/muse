@@ -551,6 +551,13 @@ def test_sum_lines_per_channel_takes_a_channel_coordinate_read_lazily(response) 
     )
 
 
+def test_sum_lines_per_channel_takes_a_line_dimension_without_a_coordinate(response) -> None:
+    xr.testing.assert_identical(
+        synthesis_utils.sum_lines_per_channel(response.drop_vars("line")),
+        synthesis_utils.sum_lines_per_channel(response),
+    )
+
+
 def test_sum_lines_per_channel_keeps_the_order_in_which_channels_first_appear(response) -> None:
     reversed_lines = response.isel(line=slice(None, None, -1))
 

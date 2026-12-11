@@ -35,6 +35,7 @@ Validate input units with :func:`muse.utils.require_unit`, which returns the uni
         convertible_to=u.AA,
     )
     detector_wavelength = response.coords["detector_wavelength"] * wavelength_unit.to(u.AA)
+    detector_wavelength.attrs["units"] = str(u.AA)
 
 One function does these checks, so every unit error reads the same.
 Domain checks call it rather than live in it, as ``muse.synthesis.synthesis._validate_inputs`` does.
