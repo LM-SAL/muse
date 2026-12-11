@@ -57,7 +57,6 @@ lint.ignore = [
 [lint.per-file-ignores]
 "examples/**.py" = [
   "B018",  # Not print but display
-  "D400",  # First line should end with a period, question mark, or exclamation point
   "ERA001",  # Commented out code
   "N816",  # Variable `times_SG` in global scope should not be mixedCase"
   "T201", # allow use of print in examples
