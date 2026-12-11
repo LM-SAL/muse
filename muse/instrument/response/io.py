@@ -297,7 +297,7 @@ def align_response_and_vdem(
     response : `xarray.Dataset`
         Dataset containing ``detector_response``.
     vdem : `xarray.Dataset`
-        Dataset containing ``vdem``.
+        Dataset whose coordinates the response is aligned to; a ``vdem`` variable is not needed.
     coordinate_methods : `~collections.abc.Mapping`, optional
         A ``(resampling method, unit)`` for each coordinate to align, by default ``logT``
         nearest in dex(K) and ``doppler_velocity`` linear in km / s. Others are left alone.
