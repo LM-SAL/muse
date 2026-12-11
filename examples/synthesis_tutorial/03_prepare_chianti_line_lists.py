@@ -12,8 +12,6 @@ with ChiantiPy :cite:p:`barnes_2017`.
     and a local CHIANTI database in ``XUVTOP``.
 """
 
-import os
-
 import numpy as np
 
 import astropy.units as u
@@ -24,10 +22,6 @@ from muse.variables import DEFAULTS_MUSE
 
 ##############################################################################
 # We will create one line list for each MUSE band.
-
-if not os.environ.get("XUVTOP"):
-    msg = "XUVTOP is not set. Run `export XUVTOP=/path/to/CHIANTI_DATABASE` first."
-    raise OSError(msg)
 
 abundance = "sun_coronal_2021_chianti"
 temperature = np.arange(4.5, 8.0, 0.1) * u.dex(u.K)

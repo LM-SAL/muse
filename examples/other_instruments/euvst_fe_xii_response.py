@@ -14,13 +14,12 @@ using the EUVST instrument model from `ECLIPSE <https://solarc-eclipse.readthedo
 
 import matplotlib.pyplot as plt
 import numpy as np
-import xarray as xr
 from eclipse import Detector_SWC, Telescope_EUVST, spectral_psf_fwhm
 
 import astropy.units as u
 
 from muse.data import fetch_example_data, open_example_dataset
-from muse.instrument import create_spectral_response
+from muse.instrument import create_effective_area, create_spectral_response
 
 ##############################################################################
 # First we will load the line list of the
@@ -39,24 +38,20 @@ slit_width = 0.4 * u.arcsec
 dispersion = (1 * u.pix * detector.wvl_res).to(u.AA)
 instrumental_fwhm = (spectral_psf_fwhm(telescope, detector, slit_width) * u.pix * detector.wvl_res).to(u.AA)
 area_wavelength = np.linspace(170, 212, 421) * u.AA
-effective_area = xr.DataArray(
-    (telescope.ea_and_throughput(area_wavelength) * detector.qe_euv).to_value(u.cm**2),
-    dims="wavelength",
-    coords={"wavelength": ("wavelength", area_wavelength.to_value(u.AA), {"units": str(u.AA)})},
-    attrs={"units": str(u.cm**2)},
-)
+area = (telescope.ea_and_throughput(area_wavelength) * detector.qe_euv).to(u.cm**2)
+effective_area = create_effective_area(area, area_wavelength, channel=195 * u.AA)
 print(f"Dispersion {dispersion:.4f}, instrumental FWHM {instrumental_fwhm:.4f}")
 
 ##############################################################################
 # Now we will compare the EUVST effective area against EIS.
 
 eis_table = np.loadtxt(fetch_example_data("EIS_EffArea_B.005"))
-euvst_195 = effective_area.interp(wavelength=195.119).item()
+euvst_195 = effective_area.effective_area.interp(wavelength=195.119).item()
 eis_195 = np.interp(195.119, eis_table[:, 0], eis_table[:, 1])
 print(f"At 195.119 Å: EUVST {euvst_195:.2f} cm², EIS {eis_195:.2f} cm², ratio {euvst_195 / eis_195:.1f}")
 
 fig, ax = plt.subplots()
-ax.plot(effective_area.wavelength, effective_area, label="EUVST SW (ECLIPSE)")
+ax.plot(effective_area.wavelength, effective_area.effective_area, label="EUVST SW (ECLIPSE)")
 ax.plot(eis_table[:, 0], eis_table[:, 1], label="EIS SW, pre-flight")
 ax.axvline(195.119, color="gray", linestyle=":")
 ax.set(xlim=(170, 212), yscale="log", xlabel="Wavelength [Å]", ylabel="Effective area [cm$^2$]")
@@ -88,9 +83,7 @@ temperature_sensitivity = (
     response.spectral_response.isel(pressure=0).sel(doppler_velocity=0).sum(dim="wavelength_bin", keep_attrs=True)
 )
 fig, ax = plt.subplots(layout="constrained")
-for line in temperature_sensitivity.line.values:
-    temperature_sensitivity.sel(line=line).plot(ax=ax, label=str(line))
+temperature_sensitivity.plot.line(ax=ax, x="logT", hue="line")
 ax.set_title("EUVST Fe XII temperature sensitivity")
-ax.legend()
 
 plt.show()

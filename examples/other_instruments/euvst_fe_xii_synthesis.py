@@ -14,14 +14,13 @@ Here we will synthesize an EUVST Fe XII 195 Å raster from the VDEM of the
 
 import matplotlib.pyplot as plt
 import numpy as np
-import xarray as xr
 from eclipse import Detector_SWC, Telescope_EUVST, spectral_psf_fwhm
 from matplotlib import colors
 
 import astropy.units as u
 
 from muse.data import open_example_dataset
-from muse.instrument import create_spectral_response
+from muse.instrument import create_effective_area, create_spectral_response
 from muse.synthesis import calculate_moments, vdem_synthesis, wavelength_to_doppler
 
 ##############################################################################
@@ -46,12 +45,8 @@ detector = Detector_SWC()
 dispersion = (1 * u.pix * detector.wvl_res).to(u.AA)
 instrumental_fwhm = (spectral_psf_fwhm(telescope, detector, 0.4 * u.arcsec) * u.pix * detector.wvl_res).to(u.AA)
 area_wavelength = np.linspace(170, 212, 421) * u.AA
-effective_area = xr.DataArray(
-    (telescope.ea_and_throughput(area_wavelength) * detector.qe_euv).to_value(u.cm**2),
-    dims="wavelength",
-    coords={"wavelength": ("wavelength", area_wavelength.to_value(u.AA), {"units": str(u.AA)})},
-    attrs={"units": str(u.cm**2)},
-)
+area = (telescope.ea_and_throughput(area_wavelength) * detector.qe_euv).to(u.cm**2)
+effective_area = create_effective_area(area, area_wavelength, channel=195 * u.AA)
 response = create_spectral_response(
     line_list,
     np.arange(194.5, 195.7, dispersion.to_value(u.AA)) * u.AA,

@@ -38,17 +38,6 @@ ax.set_xlim(170.2, 172)
 ax.set_title("Fe IX 171.073 at one spatial location")
 
 ##############################################################################
-# **Spatial map**
-
-intensity = (
-    spectrum[["flux"]].where((spectrum.channel == 171).compute(), drop=True).sum(dim=["line", "detector_x_pixel"])
-)
-image = reshape_slit_step_to_x(intensity).flux.isel(pressure=0)
-fig, ax = plt.subplots(figsize=(8, 5))
-image.plot(ax=ax, norm=colors.LogNorm())
-ax.set_title("Synthesized 171 Å intensity")
-
-##############################################################################
 # **Spectral moments**
 
 velocity_spectrum = wavelength_to_doppler(spectrum)

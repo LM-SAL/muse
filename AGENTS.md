@@ -34,7 +34,7 @@ Current layout; new code should follow it.
 muse/                  package
   variables.py         instrument defaults as InstrumentDefaults instances (DEFAULTS_MUSE)
   variables_schema.py  attrs schema + immutability/units machinery (InstrumentDefaults, FrozenDict)
-  log.py               loguru logger; import-time torch-free
+  log.py               loguru logger
   utils/               cross-cutting helpers (documentation.py = format_docstring, ...)
   <subpkg>/tests/      tests live next to the code they cover
   tests/helpers.py     fake data builders (fake_vdem/fake_response style)

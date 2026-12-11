@@ -9,12 +9,11 @@ using a CHIANTI line list and the instrument properties from SolarSoft.
 
 import matplotlib.pyplot as plt
 import numpy as np
-import xarray as xr
 
 import astropy.units as u
 
 from muse.data import fetch_example_data, open_example_dataset
-from muse.instrument import create_spectral_response
+from muse.instrument import create_effective_area, create_spectral_response
 
 ##############################################################################
 # Hinode/EIS observes two EUV bands (SW: 166-212 Å & LW: 245-291 Å).
@@ -36,13 +35,8 @@ dispersion = 0.0223 * u.AA
 instrumental_fwhm = 0.056 * u.AA
 wavelength_grid = np.arange(194.5, 195.7, dispersion.to_value(u.AA)) * u.AA
 doppler_velocity = np.arange(-300, 310, 10) * u.km / u.s
-ea_table = np.loadtxt(fetch_example_data("EIS_EffArea_B.005"))
-effective_area = xr.DataArray(
-    ea_table[:, 1],
-    dims="wavelength",
-    coords={"wavelength": ("wavelength", ea_table[:, 0], {"units": str(u.AA)})},
-    attrs={"units": str(u.cm**2)},
-)
+wavelength, area = np.loadtxt(fetch_example_data("EIS_EffArea_B.005"), unpack=True)
+effective_area = create_effective_area(area * u.cm**2, wavelength * u.AA, channel=195 * u.AA)
 
 response = create_spectral_response(
     line_list,
@@ -87,10 +81,8 @@ temperature_sensitivity = (
     response.spectral_response.isel(pressure=0).sel(doppler_velocity=0).sum(dim="wavelength_bin", keep_attrs=True)
 )
 fig, ax = plt.subplots()
-for line in temperature_sensitivity.line.values:
-    temperature_sensitivity.sel(line=line).plot(ax=ax, label=str(line))
+temperature_sensitivity.plot.line(ax=ax, x="logT", hue="line")
 ax.set_title("EIS Fe XII temperature sensitivity")
-ax.legend()
 
 ##############################################################################
 # The Fe X 174.531/175.263 Å line list is on an electron-density (``logD``)
