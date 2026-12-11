@@ -561,10 +561,9 @@ def test_a_resumed_call_keeps_only_products_of_a_line_list_over_its_range(inputs
 
 def test_a_resumed_call_refuses_imager_products_of_the_earlier_layout(inputs, tmp_path, monkeypatch):
     options = {"include_continuum": False, "skip_existing": True}
-    plan = products_module._Run.plan
     with monkeypatch.context() as earlier:
         # as when the imager response was one summed entry: the digest held the options of the call alone
-        earlier.setattr(products_module._Run, "plan", lambda run, names_of, _settings_of: plan(run, names_of))
+        earlier.setattr(products_module, "_IMAGER_ENTRIES", {})
         _ci(inputs, tmp_path, **options)
 
     with pytest.raises(ValueError, match="made with other settings"):
@@ -679,9 +678,7 @@ def test_files_a_generator_cannot_use_stop_the_call_before_any_work(inputs, tmp_
         with pytest.raises(ValueError, match="is of channel 94 Angstrom; SG products exist for the MUSE channels 108"):
             generate(inputs, tmp_path / "run", effective_area_files=[other_channel])
     # an imager: any channel, but one that is not of MUSE must describe its detector
-    with pytest.raises(
-        ValueError, match=r"no channel of the MUSE imager \(195, 304\), so it must give gain and pair_energy"
-    ):
+    with pytest.raises(ValueError, match="neither the file nor instrument_defaults gives the gain, pair_energy"):
         _ci(inputs, tmp_path / "run", effective_area_files=[no_detector])
 
     assert not line_list_calls

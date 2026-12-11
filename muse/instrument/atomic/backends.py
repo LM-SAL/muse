@@ -61,34 +61,30 @@ def _validate_grid(values: u.Quantity, name: str, unit: u.UnitBase, dimension: s
     return xr.DataArray(data, dims=dimension)
 
 
-def _plasma_axis_units(plasma_dim: str) -> str:
-    return str(u.dex(u.cm**-3) if plasma_dim == "logD" else u.K / u.cm**3)
-
-
 def _broadcast_plasma_grid(
-    temperature: xr.DataArray, plasma_grid: xr.DataArray, *, by_density: bool
-) -> tuple[xr.DataArray, xr.DataArray, dict[str, np.ndarray]]:
+    temperature: xr.DataArray, plasma_grid: xr.DataArray
+) -> tuple[xr.DataArray, xr.DataArray, dict[str, tuple]]:
     """
     Temperature and density on the full grid, and the plasma coordinate: ``logD``
     (``log10(density)``) for a density grid, else the pressure, with density ``pressure
     / temperature``.
     """
-    if by_density:
-        plasma_grid = plasma_grid.rename({plasma_grid.dims[0]: "logD"})
+    if plasma_grid.dims == ("density",):
+        plasma_grid = plasma_grid.rename(density="logD")
         temperature_broadcast, density_broadcast = xr.broadcast(temperature, plasma_grid)
-        return temperature_broadcast, density_broadcast, {"logD": np.log10(plasma_grid.data)}
+        logD = ("logD", np.log10(plasma_grid.data), {"units": str(u.dex(u.cm**-3))})
+        return temperature_broadcast, density_broadcast, {"logD": logD}
     density_broadcast = plasma_grid / temperature
-    return temperature.broadcast_like(density_broadcast), density_broadcast, {plasma_grid.dims[0]: plasma_grid.data}
+    pressure = (plasma_grid.dims[0], plasma_grid.data, {"units": str(u.K / u.cm**3)})
+    return temperature.broadcast_like(density_broadcast), density_broadcast, {plasma_grid.dims[0]: pressure}
 
 
 def _initialize_chianti() -> tuple[str, ModuleType]:
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", RuntimeWarning)
-        try:
-            import ChiantiPy
-        except ImportError:
-            msg = "ChiantiPy is required for this function, install it with `pip install muse[chianti]`"
-            raise ImportError(msg) from None
+    try:
+        import ChiantiPy
+    except ImportError:
+        msg = "ChiantiPy is required for this function, install it with `pip install muse[chianti]`"
+        raise ImportError(msg) from None
 
     xuvtop = os.environ.get("XUVTOP")
     if xuvtop is None:
@@ -111,13 +107,9 @@ def _initialize_chianti() -> tuple[str, ModuleType]:
         )
         import ChiantiPy.tools.data as chdata
 
-        if not hasattr(chdata, "Defaults") or getattr(chdata, "Xuvtop", None) != xuvtop:
+        if getattr(chdata, "Xuvtop", None) != xuvtop:
             chdata = reload(chdata)
         import ChiantiPy.core as ch
-
-    if not hasattr(chdata, "Defaults"):
-        msg = f"ChiantiPy could not initialize the CHIANTI database at {xuvtop}"
-        raise OSError(msg)
 
     chdata.Defaults["gui"] = False
     return ChiantiPy.__version__, ch
@@ -165,8 +157,7 @@ def _map_ion_groups(function, ions: list, workers: int, *args, single_ions: bool
         msg = "joblib is required for workers != 1, install it with `pip install muse[fiasco]`"
         raise ImportError(msg) from None
     if single_ions:
-        # An ion without data has no n_levels.
-        groups = [[ion] for ion in sorted(ions, key=lambda ion: getattr(ion, "n_levels", 0), reverse=True)]
+        groups = [[ion] for ion in sorted(ions, key=lambda ion: ion.n_levels, reverse=True)]
     else:
         number_of_groups = min(workers, len(ions))
         groups = [list(ions[first::number_of_groups]) for first in range(number_of_groups)]

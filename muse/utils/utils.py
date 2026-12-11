@@ -149,18 +149,7 @@ def _require_increasing_axis(values: npt.ArrayLike, label: str, *, positive: boo
 # Provenance is owned by add_history alone; update_attrs never copies these keys.
 _PROVENANCE_ATTRS = ("history", "date_created", "date_modified", "muse_version")
 # How the code ran, not what the result is: the history records them, the attributes do not.
-_EXECUTION_OPTIONS = frozenset(
-    {
-        "workers",
-        "threads",
-        "chunked",
-        "create_if_missing",
-        "skip_existing",
-        "logT_method",
-        "doppler_velocity_method",
-        "device",
-    }
-)
+_EXECUTION_OPTIONS = frozenset({"workers", "chunked", "logT_method", "doppler_velocity_method", "device"})
 
 
 # The time and version that end a history entry.
@@ -233,18 +222,6 @@ def _written_in_full(value: object) -> str:
     return repr(_instrument_defaults_label(value) if isinstance(value, InstrumentDefaults) else value)
 
 
-def _touch_attrs(ds: xr.Dataset | xr.DataArray, now: str) -> None:
-    """
-    Stamp the creation date and muse version the first time, the modification date
-    after.
-    """
-    if "date_created" in ds.attrs:
-        ds.attrs["date_modified"] = now
-    else:
-        ds.attrs["date_created"] = now
-        ds.attrs["muse_version"] = _version
-
-
 def _entry_value(value: object) -> str:
     """
     One input as a history entry writes it, unit included.
@@ -290,10 +267,6 @@ def _array_summary(array: np.ndarray | da.Array | xr.DataArray, unit: str) -> st
 def _attr_safe(value: object) -> str | int | float | list | None:
     """
     ``value`` in a form both netCDF4 and Zarr v3 store, or `None` to skip it.
-
-    ``str``, ``int``, ``float`` and lists of them pass; a scalar ``Quantity`` becomes
-    ``"<value> <unit>"``, a ``bool`` an ``int``, an array of up to 8 elements a list and
-    a mapping one text of ``key=value`` pairs, written as in the history entry.
     """
     # A Dataset is a mapping too, of variables in no fixed order: skipped, as a DataArray is.
     if isinstance(value, Mapping) and not isinstance(value, xr.Dataset):
@@ -375,8 +348,10 @@ def add_history(
         _inherit_history(ds, source)
     ds.attrs["history"] = [*_history_entries(ds.attrs.get("history")), history_entry]
     # A reader returns the provenance of its file: dating the read would claim the product.
-    if not reading:
-        _touch_attrs(ds, now)
+    if not reading and "date_created" in ds.attrs:
+        ds.attrs["date_modified"] = now
+    elif not reading:
+        ds.attrs.update(date_created=now, muse_version=_version)
 
 
 def update_attrs(
@@ -471,8 +446,6 @@ def _to_zarr(dataset: xr.Dataset, destination: Path, **kwargs) -> None:
     """
     Write ``dataset`` as a zarr v3 store: a directory, or one file for a ``.zip``
     destination.
-
-    ``kwargs`` go to `xarray.Dataset.to_zarr`.
     """
     options = {"mode": "w", "zarr_format": 3, "consolidated": False, **kwargs}
     if destination.suffix.lower() != ".zip":
@@ -483,15 +456,11 @@ def _to_zarr(dataset: xr.Dataset, destination: Path, **kwargs) -> None:
     try:
         store = staging / "store.zarr"
         dataset.to_zarr(store, **options)
-        try:
-            # Stored, not deflated: the chunks are compressed already.
-            with zipfile.ZipFile(destination, "w", compression=zipfile.ZIP_STORED) as archive:
-                for path in sorted(store.rglob("*")):
-                    if path.is_file():
-                        archive.write(path, path.relative_to(store).as_posix())
-        except BaseException:
-            destination.unlink(missing_ok=True)
-            raise
+        # Stored, not deflated: the chunks are compressed already. A partial zip goes with _write_atomically's staging.
+        with zipfile.ZipFile(destination, "w", compression=zipfile.ZIP_STORED) as archive:
+            for path in sorted(store.rglob("*")):
+                if path.is_file():
+                    archive.write(path, path.relative_to(store).as_posix())
         # Written in full, so no thread is still writing: no need for the wait of _remove.
         shutil.rmtree(staging)
     finally:

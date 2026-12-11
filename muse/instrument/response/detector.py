@@ -44,11 +44,9 @@ def _channel_as_angstrom(channel: u.Quantity, allowed_channels: xr.DataArray | N
 def _validate_spectral_response(
     response: xr.Dataset, *, accepted_units: tuple[u.UnitBase, ...] = _ACCEPTED_SG_RESPONSE_UNITS
 ) -> tuple[u.UnitBase, xr.DataArray, xr.DataArray]:
-    required = {"spectral_response", "wavelength_grid", "line_wavelength"}
-    missing = sorted(required - set(response.variables))
-    if missing:
-        msg = f"response is missing required variables: {', '.join(missing)}"
-        raise ValueError(msg)
+    response_unit = require_unit(response, "spectral_response", "response.spectral_response")
+    wavelength_grid = coord_as_unit(response, "wavelength_grid", u.AA, "response.wavelength_grid")
+    line_wavelength = coord_as_unit(response, "line_wavelength", u.AA, "response.line_wavelength")
     if "wavelength_bin" not in response.spectral_response.dims:
         msg = "response.spectral_response must include a wavelength_bin dimension"
         raise ValueError(msg)
@@ -62,17 +60,10 @@ def _validate_spectral_response(
         msg = "response.line_wavelength must be one-dimensional along line"
         raise ValueError(msg)
 
-    normalization = response.attrs.get("normalization")
-    if not isinstance(normalization, numbers.Real) or not np.isfinite(normalization) or normalization <= 0:
-        msg = "response normalization must be a finite, positive number"
-        raise ValueError(msg)
-    response_unit = require_unit(response, "spectral_response", "response.spectral_response")
     if not any(response_unit.is_equivalent(accepted) for accepted in accepted_units):
         accepted = ", ".join(str(unit) for unit in accepted_units)
         msg = f"response.spectral_response units must be convertible to one of {accepted}"
         raise ValueError(msg)
-    wavelength_grid = coord_as_unit(response, "wavelength_grid", u.AA, "response.wavelength_grid")
-    line_wavelength = coord_as_unit(response, "line_wavelength", u.AA, "response.line_wavelength")
     _require_increasing_axis(wavelength_grid, "response.wavelength_grid", positive=True)
     return response_unit, wavelength_grid, line_wavelength
 
@@ -249,7 +240,6 @@ def map_response_to_sg_detector(
         )
         mapped = mapped.assign_coords(detector_wavelength=detector_wavelength)
     mapped.attrs = {**response.spectral_response.attrs, "units": str(response_unit * u.AA)}
-    mapped.detector_wavelength.attrs["units"] = str(u.AA)
 
     result = response.drop_dims("wavelength_bin")
     result = result.assign(detector_response=mapped).assign_coords(

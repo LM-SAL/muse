@@ -16,7 +16,6 @@ from muse.instrument.atomic.backends import (
     _import_fiasco,
     _initialize_chianti,
     _map_ion_groups,
-    _plasma_axis_units,
     _validate_plasma_inputs,
 )
 from muse.log import logger
@@ -84,13 +83,12 @@ def create_chianti_continuum(
     import ChiantiPy.tools.data as chdata
     import ChiantiPy.tools.io as chio
 
-    temperature_broadcast, density_broadcast, plasma_coords = _broadcast_plasma_grid(
-        temperature, plasma_grid, by_density=density is not None
-    )
+    temperature_broadcast, density_broadcast, plasma_coords = _broadcast_plasma_grid(temperature, plasma_grid)
     temperatures = np.asarray(temperature.data, dtype=float).reshape(-1)
     # ChiantiPy mishandles a one-element temperature grid: evaluate it twice and keep one row.
     chianti_temperatures = np.repeat(temperatures, 2) if temperatures.size == 1 else temperatures
-    densities = _densities_by_plasma_point(density_broadcast, temperature_broadcast)
+    # One row of densities along logT per plasma point.
+    densities = np.asarray(density_broadcast.transpose(..., "logT"), dtype=float)
 
     abundances = chio.abundanceRead(abundance)["abundance"] if abundance else chdata.AbundanceDefault["abundance"]
     elements = [z for z in range(1, min(30, len(abundances)) + 1) if abundances[z - 1] >= minimum_abundance]
@@ -152,7 +150,6 @@ def create_chianti_continuum(
         attrs={
             "chiantipy_version": chiantipy_version,
             "chianti_version": chio.versionRead(),
-            "minimum_abundance": minimum_abundance,
         },
     )
     abundance = abundance or chdata.Defaults["abundfile"]
@@ -203,12 +200,10 @@ def create_fiasco_continuum(
         temperature, density, pressure, wavelength_grid
     )
     fiasco = _import_fiasco()
-    temperature_broadcast, density_broadcast, plasma_coords = _broadcast_plasma_grid(
-        temperature, plasma_grid, by_density=density is not None
-    )
+    temperature_broadcast, density_broadcast, plasma_coords = _broadcast_plasma_grid(temperature, plasma_grid)
     temperatures = np.asarray(temperature.data, dtype=float).reshape(-1) * u.K
     wavelengths = wavelength_grid * u.AA
-    densities = _densities_by_plasma_point(density_broadcast, temperature_broadcast)
+    densities = np.asarray(density_broadcast.transpose(..., "logT"), dtype=float)
     ion_kwargs = _fiasco_ion_kwargs(abundance, hdf5_dbase_root)
 
     from fiasco.util.exceptions import MissingDatasetException, MissingIonError
@@ -262,7 +257,6 @@ def create_fiasco_continuum(
             "fiasco_version": fiasco.__version__,
             # Where fiasco's own line list reads the database version.
             **({"chianti_version": str(ions[0]._elvlc.version)} if hasattr(ions[0], "_elvlc") else {}),
-            "minimum_abundance": minimum_abundance,
         },
     )
     abundance = getattr(ions[0], "_dset_names", {}).get("abundance", abundance)
@@ -278,16 +272,6 @@ def _validate_continuum_inputs(temperature, density, pressure, wavelength_grid):
         raise ValueError(msg)
     _require_increasing_axis(wavelength_grid, "wavelength_grid", positive=True)
     return temperature, plasma_grid, wavelength_grid
-
-
-def _densities_by_plasma_point(
-    density_broadcast: xr.DataArray, temperature_broadcast: xr.DataArray
-) -> list[np.ndarray]:
-    """
-    One density array along ``logT`` per plasma point.
-    """
-    plasma_dim = next(dim for dim in temperature_broadcast.dims if dim != "logT")
-    return [np.asarray(row.data, dtype=float) for row in density_broadcast.transpose(plasma_dim, "logT")]
 
 
 def _chianti_component(
@@ -321,22 +305,12 @@ def _continuum_dataset(
 ) -> xr.Dataset:
     plasma_dim = next(dim for dim in temperature_broadcast.dims if dim != "logT")
     coords = {"logT": ("logT", np.log10(temperature.data), {"units": str(u.dex(u.K))}), **plasma_coords}
-    density_independent = [
-        xr.DataArray(values / _NORMALIZATION, dims=("logT", "wavelength_bin")).expand_dims(
-            {plasma_dim: plasma_coords[plasma_dim]}
-        )
-        for values in (free_free, free_bound)
-    ]
-    components = [
-        *density_independent,
-        xr.DataArray(two_photon / _NORMALIZATION, dims=(plasma_dim, "logT", "wavelength_bin")),
-    ]
-    spectral_response = xr.concat(
-        [component.transpose(*temperature_broadcast.dims, "wavelength_bin") for component in components],
-        dim=xr.DataArray(list(_COMPONENTS), dims="line"),
-    ).assign_coords(coords)
+    # Free-free and free-bound are the same at every plasma point.
+    values = np.stack(np.broadcast_arrays(free_free, free_bound, two_photon)) / _NORMALIZATION
+    spectral_response = xr.DataArray(
+        values, dims=("line", plasma_dim, "logT", "wavelength_bin"), coords={"line": list(_COMPONENTS), **coords}
+    ).transpose("line", *temperature_broadcast.dims, "wavelength_bin")
     spectral_response.attrs["units"] = str(_NORMALIZATION * u.erg * u.cm**3 / u.s / u.sr / u.AA)
-    spectral_response[plasma_dim].attrs["units"] = _plasma_axis_units(plasma_dim)
     continuum = xr.Dataset({"spectral_response": spectral_response}, attrs={"normalization": _NORMALIZATION, **attrs})
     return continuum.assign_coords(
         **_wavelength_bin_coords(wavelength_grid, _centers_to_edges(wavelength_grid)),

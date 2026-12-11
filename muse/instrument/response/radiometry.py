@@ -19,13 +19,12 @@ from muse.variables_schema import InstrumentDefaults, _required
 __all__ = ["transform_flux_units", "transform_response_units"]
 
 
-def _unit_power(unit: u.UnitBase | str, base: u.UnitBase) -> float | Fraction:
+def _unit_power(unit: u.UnitBase, base: u.UnitBase) -> float | Fraction:
     """
     The exponent of ``base`` in ``unit``, zero when absent.
 
     A `fractions.Fraction` exponent passes through so the unit arithmetic stays exact.
     """
-    unit = u.Unit(unit)
     return unit.powers[unit.bases.index(base)] if base in unit.bases else 0
 
 
@@ -39,33 +38,6 @@ def _chain_steps(old_unit: u.UnitBase, new_unit: u.UnitBase) -> tuple[float, flo
     electron_steps = _unit_power(new_unit, u.electron) - _unit_power(old_unit, u.electron) + dn_steps
     photon_steps = _unit_power(new_unit, u.ph) - _unit_power(old_unit, u.ph) + electron_steps
     return photon_steps, electron_steps, dn_steps
-
-
-def _detector_chain_factor(
-    old_unit: u.UnitBase,
-    new_unit: u.UnitBase,
-    photon_energy: u.Quantity,
-    pair_energy: u.Quantity | None,
-    gain: u.Quantity | None,
-) -> u.Quantity:
-    """
-    The factor that converts ``old_unit`` to ``new_unit`` along the detector chain
-    energy -> photon -> electron -> data number (DN).
-
-    ``pair_energy`` and ``gain`` are read only when their step is taken.
-    """
-    photon_steps, electron_steps, dn_steps = _chain_steps(old_unit, new_unit)
-    factor = (1 / photon_energy) ** photon_steps
-    for name, value, steps in (("pair_energy", pair_energy, electron_steps), ("gain", gain, dn_steps)):
-        # A zero would give an infinite flux and a negative value a negative one, without an error.
-        if steps and not np.all(np.isfinite(value.value) & (value.value > 0)):
-            msg = f"{name} must be finite and positive, got {value}"
-            raise ValueError(msg)
-    if electron_steps:
-        factor = factor * ((photon_energy * u.ph / pair_energy).to(u.electron) / u.ph) ** electron_steps
-    if dn_steps:
-        factor = factor * (1 / gain) ** dn_steps
-    return factor
 
 
 def _calibration(
@@ -113,13 +85,15 @@ def _chain_conversion(
     wavelength: xr.DataArray,
     pair_energy: xr.DataArray | None,
     gain: xr.DataArray | None,
-) -> tuple[u.Quantity, tuple[str, ...]]:
+    scale: u.Quantity | float = 1.0,
+) -> xr.DataArray:
     """
-    The factor of `_detector_chain_factor` for ``variable`` and the dimensions it is on.
+    ``variable`` times ``scale``, converted from ``old_unit`` to ``new_unit`` along the
+    detector chain energy -> photon -> electron -> data number (DN).
 
     The wavelength (Angstrom), the pair energy (eV / electron) and the gain (electron /
     DN) are paired by dimension name, and each must lie along dimensions of
-    ``variable``.
+    ``variable``; the pair energy and the gain are read only when their step is taken.
     """
     given = {"pair_energy": pair_energy, "gain": gain}
     wavelength, *rest = xr.broadcast(wavelength, *(array for array in given.values() if array is not None))
@@ -127,19 +101,32 @@ def _chain_conversion(
         msg = f"the wavelength, gain or pair_energy lies along {beside}, which {label} does not have"
         raise ValueError(msg)
     on = dict(zip((name for name, array in given.items() if array is not None), rest, strict=True))
+    pair_energy = on["pair_energy"].values * u.eV / u.electron if "pair_energy" in on else None
+    gain = on["gain"].values * u.electron / u.DN if "gain" in on else None
     photon_energy = (const.h * const.c / (wavelength.values * u.AA)).to(u.erg) / u.ph
-    factor = _detector_chain_factor(
-        old_unit,
-        new_unit,
-        photon_energy,
-        on["pair_energy"].values * u.eV / u.electron if "pair_energy" in on else None,
-        on["gain"].values * u.electron / u.DN if "gain" in on else None,
-    )
-    return factor, wavelength.dims
+    photon_steps, electron_steps, dn_steps = _chain_steps(old_unit, new_unit)
+    factor = (1 / photon_energy) ** photon_steps
+    for name, value, steps in (("pair_energy", pair_energy, electron_steps), ("gain", gain, dn_steps)):
+        # A zero would give an infinite flux and a negative value a negative one, without an error.
+        if steps and not np.all(np.isfinite(value.value) & (value.value > 0)):
+            msg = f"{name} must be finite and positive, got {value}"
+            raise ValueError(msg)
+    if electron_steps:
+        factor = factor * ((photon_energy * u.ph / pair_energy).to(u.electron) / u.ph) ** electron_steps
+    if dn_steps:
+        factor = factor * (1 / gain) ** dn_steps
+    # Last: multiplied in first, the scale moves the last bits of the chain's product.
+    factor = scale * factor
+    try:
+        residual = (1.0 * old_unit * factor.unit).to_value(new_unit)
+    except u.UnitConversionError as exc:
+        msg = f"{label} units {old_unit} are not convertible to {new_unit} along the detector chain"
+        raise ValueError(msg) from exc
+    converted = variable * xr.DataArray(factor.value * residual, dims=wavelength.dims)
+    return converted.assign_attrs({**variable.attrs, "units": str(new_unit)})
 
 
 @format_docstring(
-    "DEFAULTS_MUSE",
     pixel_width_sg="pixel_width_SG",
     pixel_height_sg="pixel_height_SG",
     pixel_width_ci="pixel_width_CI",
@@ -230,50 +217,36 @@ def transform_response_units(
     defaults = DEFAULTS_MUSE if instrument_defaults is None else instrument_defaults
     suffix = detector.upper()
 
-    gain_on = _calibration(response, "gain", gain, u.electron / u.DN, wavelength, "response")
-    pair_energy_on = _calibration(response, "pair_energy", pair_energy, u.eV / u.electron, wavelength, "response")
+    on = {}
+    for name, value, unit in (("gain", gain, u.electron / u.DN), ("pair_energy", pair_energy, u.eV / u.electron)):
+        on[name] = _calibration(response, name, value, unit, wavelength, "response")
+        if on[name] is None:
+            if channel is None:
+                msg = "channel is required unless both gain and pair_energy are given"
+                raise ValueError(msg)
+            # Matched to the channels of its own table: the CI ones may hold different channels.
+            table = _required(defaults, f"{name}_{suffix}")
+            row = table.sel(channel=_channel_as_angstrom(channel, table["channel"], detector))
+            on[name] = xr.DataArray(row.data.to_value(unit))
+    gain_on, pair_energy_on = on["gain"], on["pair_energy"]
     stated = _stated(
         response,
         response[variable],
         {"gain": gain, "pair_energy": pair_energy},
         {"gain": gain_on if dn_steps else None, "pair_energy": pair_energy_on if electron_steps else None},
     )
-    if gain_on is None or pair_energy_on is None:
-        if channel is None:
-            msg = "channel is required unless both gain and pair_energy are given"
-            raise ValueError(msg)
-        # Only the tables a value comes from: the CI ones may hold different channels.
-        gains = _required(defaults, f"gain_{suffix}") if gain_on is None else None
-        pair_energies = _required(defaults, f"pair_energy_{suffix}") if pair_energy_on is None else None
-        channel_value = _channel_as_angstrom(channel, (pair_energies if gains is None else gains)["channel"], detector)
-        try:
-            if gain_on is None:
-                gain_on = xr.DataArray(gains.sel(channel=channel_value).data.to_value(u.electron / u.DN))
-            if pair_energy_on is None:
-                pair_energy_on = xr.DataArray(pair_energies.sel(channel=channel_value).data.to_value(u.eV / u.electron))
-        except KeyError:
-            msg = f"unsupported MUSE {detector.upper()} channel {channel}"
-            raise ValueError(msg) from None
     # For add_history, whose record read_response turns into a product's coordinates.
     gain = gain_on.values * u.electron / u.DN if gain is None else gain
     pair_energy = pair_energy_on.values * u.eV / u.electron if pair_energy is None else pair_energy
 
-    factor, dims = _chain_conversion(
-        old_unit, new_unit, response[variable], f"response.{variable}", wavelength, pair_energy_on, gain_on
-    )
+    per_pixel = 1.0
     if pixel_steps := _unit_power(new_unit, u.sr) - _unit_power(old_unit, u.sr):
         # Read only for this step: add_history records them, and the response may state another imager's pixel.
         pixel_width = _required(defaults, f"pixel_width_{suffix}") if pixel_width is None else pixel_width
         pixel_height = _required(defaults, f"pixel_height_{suffix}") if pixel_height is None else pixel_height
-        factor = (pixel_width * pixel_height).to(u.sr) ** pixel_steps * factor
-    try:
-        residual = (1.0 * old_unit * factor.unit).to_value(new_unit)
-    except u.UnitConversionError as exc:
-        msg = f"response.{variable} units {old_unit} are not convertible to {new_unit}"
-        raise ValueError(msg) from exc
-
-    converted = (response[variable] * xr.DataArray(factor.value * residual, dims=dims)).assign_attrs(
-        {**response[variable].attrs, "units": str(new_unit)}
+        per_pixel = (pixel_width * pixel_height).to(u.sr) ** pixel_steps
+    converted = _chain_conversion(
+        old_unit, new_unit, response[variable], f"response.{variable}", wavelength, pair_energy_on, gain_on, per_pixel
     )
     result = response.assign({variable: converted}).assign_coords(stated)
     add_history(result, locals(), transform_response_units)
@@ -363,57 +336,34 @@ def transform_flux_units(
         )
         raise ValueError(msg)
     # Read only for the step that needs it: a spectrum in electrons has no use for a pair energy it lacks.
-    gain_on = (
-        _calibration(spectrum, "gain", gain, u.electron / u.DN, photon_wavelength, "spectrum") if dn_steps else None
-    )
-    pair_energy_on = (
-        _calibration(spectrum, "pair_energy", pair_energy, u.eV / u.electron, photon_wavelength, "spectrum")
-        if electron_steps
-        else None
-    )
-    stated = _stated(
-        spectrum,
-        spectrum.flux,
-        {"gain": gain, "pair_energy": pair_energy},
-        {"gain": gain_on, "pair_energy": pair_energy_on},
-    )
-    needs_gain, needs_pair_energy = bool(dn_steps) and gain_on is None, bool(electron_steps) and pair_energy_on is None
-    if needs_gain or needs_pair_energy:
-        if "channel" not in spectrum.coords:
-            msg = "spectrum has no channel coordinate to select the default calibration; pass gain and pair_energy"
-            raise ValueError(msg)
-        defaults = DEFAULTS_MUSE if instrument_defaults is None else instrument_defaults
-        try:
-            if needs_gain:
-                table = _required(defaults, f"gain_{detector.upper()}").sel(channel=spectrum.channel)
-                gain_on = xr.DataArray(table.data.to_value(u.electron / u.DN), dims=table.dims)
-            if needs_pair_energy:
-                table = _required(defaults, f"pair_energy_{detector.upper()}").sel(channel=spectrum.channel)
-                pair_energy_on = xr.DataArray(table.data.to_value(u.eV / u.electron), dims=table.dims)
-        except KeyError:
-            channels = np.unique(spectrum.channel.values).tolist()
-            msg = f"unsupported MUSE {detector.upper()} channel among {channels}"
-            raise ValueError(msg) from None
+    defaults = DEFAULTS_MUSE if instrument_defaults is None else instrument_defaults
+    on = {}
+    for name, value, unit, steps in (
+        ("gain", gain, u.electron / u.DN, dn_steps),
+        ("pair_energy", pair_energy, u.eV / u.electron, electron_steps),
+    ):
+        on[name] = _calibration(spectrum, name, value, unit, photon_wavelength, "spectrum") if steps else None
+        if steps and on[name] is None:
+            if "channel" not in spectrum.coords:
+                msg = "spectrum has no channel coordinate to select the default calibration; pass gain and pair_energy"
+                raise ValueError(msg)
+            try:
+                table = _required(defaults, f"{name}_{detector.upper()}").sel(channel=spectrum.channel)
+            except KeyError:
+                channels = np.unique(spectrum.channel.values).tolist()
+                msg = f"unsupported MUSE {detector.upper()} channel among {channels}"
+                raise ValueError(msg) from None
+            on[name] = xr.DataArray(table.data.to_value(unit), dims=table.dims)
+    gain_on, pair_energy_on = on["gain"], on["pair_energy"]
+    stated = _stated(spectrum, spectrum.flux, {"gain": gain, "pair_energy": pair_energy}, on)
 
     # Not read below: add_history stores from locals() the calibration that was used.
     if gain is None and gain_on is not None:
         gain = gain_on.values * u.electron / u.DN
     if pair_energy is None and pair_energy_on is not None:
         pair_energy = pair_energy_on.values * u.eV / u.electron
-    factor, dims = _chain_conversion(
+    flux = _chain_conversion(
         old_unit, new_unit, spectrum.flux, "spectrum.flux", photon_wavelength, pair_energy_on, gain_on
-    )
-    try:
-        residual = (1.0 * old_unit * factor.unit).to_value(new_unit)
-    except u.UnitConversionError as exc:
-        msg = (
-            f"spectrum.flux units {old_unit} are not convertible to {new_unit} "
-            "along the detector chain photon -> electron -> DN"
-        )
-        raise ValueError(msg) from exc
-
-    flux = (spectrum.flux * xr.DataArray(factor.value * residual, dims=dims)).assign_attrs(
-        {**spectrum.flux.attrs, "units": str(new_unit)}
     )
     result = spectrum.assign(flux=flux).assign_coords(stated)
     add_history(result, locals(), transform_flux_units)

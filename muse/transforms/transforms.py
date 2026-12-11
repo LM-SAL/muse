@@ -5,7 +5,7 @@ import astropy.units as u
 
 from muse.log import logger
 from muse.utils.documentation import format_docstring
-from muse.utils.utils import _axis_roundoff, add_history, require_unit, update_attrs
+from muse.utils.utils import _axis_roundoff, _require_increasing_axis, add_history, require_unit, update_attrs
 from muse.variables import DEFAULTS_MUSE
 
 __all__ = ["match_fov", "reshape_slit_step_to_x", "reshape_x_to_slit_step"]
@@ -34,8 +34,6 @@ def _spacing_matches(coord: xr.DataArray, to_arcsec: float, pixel_arcsec: float)
     """
     Whether value ``k`` of ``coord`` is its first plus ``k * pixel_arcsec``, up to the
     float32 round-off of its labels.
-
-    Returns `False` for a size-1 axis, whose spacing cannot be measured.
     """
     if coord.size < 2:
         return False
@@ -83,9 +81,7 @@ def _resample_axis_to_pixel(ds: xr.Dataset, axis: str, pixel_arcsec: float, over
     coord = ds[axis]
     if coord.size <= 1:
         return ds
-    if not np.all(np.diff(coord.values) > 0):
-        msg = f"{axis} coordinate must be strictly monotonically increasing to resample onto the MUSE pixel grid"
-        raise ValueError(msg)
+    _require_increasing_axis(coord.values, f"{axis} coordinate")
     pixel = pixel_arcsec / _coord_conversion_factor(ds, axis, u.arcsec)
     span_pixels = (coord[-1].data - coord[0].data) / pixel
     n_pixels = int(np.round(span_pixels))
@@ -155,7 +151,6 @@ def _quarter_turn(vdem: xr.Dataset) -> xr.Dataset:
 
 
 @format_docstring(
-    "DEFAULTS_MUSE",
     pixel_width="pixel_width_SG",
     pixel_height="pixel_height_SG",
     number_of_slits="number_of_slits_SG",
@@ -298,7 +293,6 @@ def match_fov(
 
 
 @format_docstring(
-    "DEFAULTS_MUSE",
     number_of_slits="number_of_slits_SG",
     steps_per_raster="steps_per_raster_SG",
 )

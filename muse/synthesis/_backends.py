@@ -60,7 +60,7 @@ def _resolve_device(device: "str | torch.device | None" = None) -> "torch.device
         return torch.device(device)
     if torch.cuda.is_available():
         return torch.device("cuda")  # pragma: no cover
-    if hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
+    if torch.backends.mps.is_available():
         return torch.device("mps")  # pragma: no cover
     return torch.device("cpu")
 

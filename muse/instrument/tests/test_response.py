@@ -63,12 +63,12 @@ def test_map_response_to_sg_detector_geometry_and_units():
         response,
         number_of_slits=2,
         dispersion=0.1 * u.AA / u.pix,
-        pixels_between_slits=2 * u.pix,
+        pixels_between_slits=3 * u.pix,
         detector_x_pixels=4,
         wavelength_start=170 * u.AA,
     )
 
-    expected_wavelength = (170.0 + np.arange(4) * 0.1)[np.newaxis, :] - np.array([[0.0], [0.2]])
+    expected_wavelength = (170.0 + np.arange(4) * 0.1)[np.newaxis, :] - np.array([[0.0], [0.3]])
     wavelength = response.wavelength_grid.values
     expected_response = np.stack([np.interp(row, wavelength, wavelength) for row in expected_wavelength]) * 0.1
 
@@ -85,6 +85,8 @@ def test_map_response_to_sg_detector_geometry_and_units():
     assert "channel" not in mapped.coords
     assert "wavelength_bin" not in mapped.dims
     assert mapped.attrs["history"][-1].startswith("map_response_to_sg_detector(")
+    # without the noise of 0.1 * 3
+    assert mapped.attrs["spectral_slit_separation"] == "300 mAngstrom"
     xr.testing.assert_identical(response, original)
 
 
@@ -108,83 +110,38 @@ def test_map_response_to_sg_detector_preserves_invalid_physical_line_wavelength(
     np.testing.assert_allclose(mapped.line_wavelength, [171.073, np.nan])
 
 
-def test_map_response_to_sg_detector_requires_effective_area():
-    response = _spectral_response()
-    response.spectral_response.attrs["units"] = "1e-27 erg cm3 / (Angstrom s sr)"
-
-    with pytest.raises(ValueError, match="convertible"):
-        map_response_to_sg_detector(response, channel=171 * u.AA)
-
-
 @pytest.mark.parametrize(
-    ("case", "error", "match"),
+    ("edit", "kwargs", "match"),
     [
-        ("channel", ValueError, "unsupported MUSE SG channel"),
-        ("channel_shape", ValueError, "scalar wavelength"),
-        ("channel_nonfinite", ValueError, "finite, positive wavelength"),
-        ("schema", ValueError, "missing required variables"),
-        ("normalization", ValueError, "normalization"),
-        ("wavelength_grid_empty", ValueError, "wavelength_grid"),
-        ("wavelength_grid_positive", ValueError, "positive"),
-        ("pixels_between_slits", ValueError, "pixels_between_slits"),
-        ("geometry", ValueError, "number_of_slits"),
+        (None, {"channel": 195 * u.AA}, "unsupported MUSE SG channel"),
+        (None, {"channel": [171] * u.AA}, "scalar wavelength"),
+        (None, {"channel": np.nan * u.AA}, "finite, positive wavelength"),
+        (lambda r: r.drop_vars("line_wavelength"), {}, "line_wavelength is missing"),
+        (lambda r: r.isel(wavelength_bin=slice(0, 0)), {}, "wavelength_grid"),
+        (lambda r: r.assign_coords(wavelength_grid=r.wavelength_grid - 200), {}, "positive"),
+        # without the effective area, a response is per cm3
+        (
+            lambda r: r.assign(spectral_response=r.spectral_response.assign_attrs(units="erg cm3 / (Angstrom s sr)")),
+            {},
+            "convertible",
+        ),
+        (None, {"pixels_between_slits": 0 * u.pix}, "pixels_between_slits"),
+        (None, {"number_of_slits": 0}, "number_of_slits"),
+        (None, {"channel": None}, "missing: number_of_slits, dispersion, detector_x_pixels, wavelength_start"),
+        (
+            None,
+            {
+                "dispersion": 0.1 * u.AA / u.pix,
+                "instrument_defaults": evolve(DEFAULTS_MUSE, pixels_between_slits_SG=None),
+            },
+            "missing: pixels_between_slits",
+        ),
     ],
 )
-def test_map_response_to_sg_detector_rejects_invalid_inputs(case, error, match):
+def test_map_response_to_sg_detector_rejects_invalid_inputs(edit, kwargs, match):
     response = _spectral_response()
-    channel = 171 * u.AA
-    kwargs = {}
-    if case == "channel":
-        channel = 195 * u.AA
-    elif case == "channel_shape":
-        channel = [171] * u.AA
-    elif case == "channel_nonfinite":
-        channel = np.nan * u.AA
-    elif case == "schema":
-        response = response.drop_vars("line_wavelength")
-    elif case == "normalization":
-        response.attrs["normalization"] = 0
-    elif case == "wavelength_grid_empty":
-        response = response.isel(wavelength_bin=slice(0, 0))
-    elif case == "wavelength_grid_positive":
-        response = response.assign_coords(wavelength_grid=response.wavelength_grid - 200)
-    elif case == "pixels_between_slits":
-        kwargs["pixels_between_slits"] = 0 * u.pix
-    else:
-        kwargs["number_of_slits"] = 0
-
-    with pytest.raises(error, match=match):
-        map_response_to_sg_detector(response, channel=channel, **kwargs)
-
-
-def test_map_response_to_sg_detector_requires_explicit_geometry_without_channel():
-    with pytest.raises(
-        ValueError,
-        match="missing: number_of_slits, dispersion, detector_x_pixels, wavelength_start",
-    ):
-        map_response_to_sg_detector(_spectral_response())
-
-
-def test_map_response_to_sg_detector_refuses_slits_without_their_spacing():
-    no_spacing = evolve(DEFAULTS_MUSE, pixels_between_slits_SG=None)
-
-    with pytest.raises(ValueError, match="missing: pixels_between_slits"):
-        map_response_to_sg_detector(
-            _spectral_response(), channel=171 * u.AA, dispersion=0.1 * u.AA / u.pix, instrument_defaults=no_spacing
-        )
-
-
-def test_a_mapped_response_states_how_far_apart_its_slits_fall():
-    # given a dispersion, the separation is that of its pixels between slits, without the noise of 0.01 * 41
-    explicit = map_response_to_sg_detector(
-        _spectral_response(),
-        number_of_slits=2,
-        dispersion=0.01 * u.AA / u.pix,
-        pixels_between_slits=41 * u.pix,
-        detector_x_pixels=4,
-        wavelength_start=170 * u.AA,
-    )
-    assert explicit.attrs["spectral_slit_separation"] == "410 mAngstrom"
+    with pytest.raises(ValueError, match=match):
+        map_response_to_sg_detector(edit(response) if edit else response, **{"channel": 171 * u.AA, **kwargs})
 
 
 def test_map_response_to_ci_detector_integrates_nonuniform_grid_without_detector_axis():

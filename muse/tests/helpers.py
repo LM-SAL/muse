@@ -9,6 +9,8 @@ import astropy
 import astropy.constants
 import astropy.units as u
 
+from muse.instrument.atomic.backends import _broadcast_plasma_grid, _validate_plasma_inputs
+from muse.instrument.atomic.continuum import _continuum_dataset
 from muse.variables import DEFAULTS_MUSE
 
 
@@ -40,17 +42,9 @@ def fake_continuum(
     builders: free-free 1e-24, free-bound half of it, and a two-photon part that is 1e-40
     times the density or the pressure of each plasma point.
     """
-    from muse.instrument.atomic.backends import (  # noqa: PLC0415
-        _broadcast_plasma_grid,
-        _validate_plasma_inputs,
-    )
-    from muse.instrument.atomic.continuum import _continuum_dataset  # noqa: PLC0415
-
     temperature, plasma = _validate_plasma_inputs(temperature, density, pressure)
     grid = wavelength_grid.to_value(u.AA)
-    temperature_broadcast, _, plasma_coords = _broadcast_plasma_grid(
-        temperature, plasma, by_density=density is not None
-    )
+    temperature_broadcast, _, plasma_coords = _broadcast_plasma_grid(temperature, plasma)
     base = 1e-24 * np.ones((temperature.size, grid.size))
     two_photon = 1e-40 * plasma.data[:, None, None] * np.ones((plasma.size, temperature.size, grid.size))
     return _continuum_dataset(

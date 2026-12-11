@@ -7,7 +7,7 @@ from muse.variables import DEFAULTS_MUSE
 
 def test_format_docstring_rejects_unknown_field():
     with pytest.raises(AttributeError, match="not_a_field"):
-        format_docstring("DEFAULTS_MUSE", value="not_a_field")
+        format_docstring(value="not_a_field")
 
 
 def test_format_docstring_links_to_the_defaults_class():

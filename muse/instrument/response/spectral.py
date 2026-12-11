@@ -176,8 +176,9 @@ def create_spectral_response(
     else:
         line_centers = line_list["wavelength"]
 
-    atomic_mass = _atomic_mass_from_atomic_number(line_list.atomic_number, pt.elements, atomic_mass_unit)
-    thermal_velocity = np.sqrt(boltzmann * 10**line_list.logT / atomic_mass)
+    masses = [pt.elements[int(z)].mass for z in line_list.atomic_number.values.ravel()]
+    atomic_mass = line_list.atomic_number.copy(data=np.reshape(masses, line_list.atomic_number.shape))
+    thermal_velocity = np.sqrt(boltzmann * 10**line_list.logT / (atomic_mass * atomic_mass_unit))
     thermal_line_width = line_centers * thermal_velocity / speed_of_light_ms
     line_widths_squared = thermal_line_width**2 + instrumental_sigma**2
     if nonthermal_velocity is not None:
@@ -201,7 +202,6 @@ def create_spectral_response(
     summed, template = _summed_gaussians(
         row,
         len(names),
-        len(main_lines),
         wavelength_grid,
         line_centers,
         line_widths,
@@ -262,15 +262,18 @@ def _wavelength_bins(
     if (wavelength_grid is None) == (wavelength_edges is None):
         msg = "exactly one of wavelength_grid and wavelength_edges must be given"
         raise ValueError(msg)
-    if wavelength_edges is not None:
+    if wavelength_edges is None:
+        centers = wavelength_grid.to_value(u.AA)
+        _require_increasing_axis(centers, "wavelength_grid")
+        edges = _centers_to_edges(centers)
+    else:
         edges = np.asarray(wavelength_edges.to_value(u.AA), dtype=float)
-        if edges.ndim != 1 or edges.size < 2:
+        if edges.size < 2:
             msg = "wavelength_edges must hold at least two bin edges"
             raise ValueError(msg)
         _require_increasing_axis(edges, "wavelength_edges", positive=True)
-        return _wavelength_grid_in_angstrom(0.5 * (edges[1:] + edges[:-1]) * u.AA), edges
-    grid = _wavelength_grid_in_angstrom(wavelength_grid)
-    return grid, _centers_to_edges(grid.data)
+        centers = 0.5 * (edges[1:] + edges[:-1])
+    return xr.DataArray(centers, dims="wavelength_bin", attrs={"units": str(u.AA)}), edges
 
 
 def _instrumental_sigma_in_angstrom(instrumental_fwhm: u.Quantity) -> float:
@@ -345,37 +348,22 @@ def _velocity_axis(values: u.Quantity, dim: str) -> xr.DataArray:
     return xr.DataArray(values, dims=dim, coords={dim: coordinate})
 
 
-def _wavelength_grid_in_angstrom(wavelength_grid: u.Quantity) -> xr.DataArray:
-    values = wavelength_grid.to_value(u.AA)
-    _require_increasing_axis(values, "wavelength_grid")
-    return xr.DataArray(values, dims="wavelength_bin", attrs={"units": str(u.AA)})
-
-
 def _validate_line_list(line_list: xr.Dataset) -> xr.Dataset:
-    if "trans_index" in line_list.dims:
-        msg = "line_list lies along trans_index, as muse 0.3 wrote line lists: rename that dimension to transition"
-        raise ValueError(msg)
     if "transition" not in line_list.dims:
-        msg = "line_list must lie along a transition dimension, as the line-list builders write it"
+        msg = "line_list must lie along a transition dimension, which muse 0.3 named trans_index"
         raise ValueError(msg)
     if line_list.sizes["transition"] == 0:
         msg = "line_list must not be empty"
         raise ValueError(msg)
-    missing = [name for name in ("wavelength", "atomic_number", "gofnt", "full_name") if name not in line_list]
+    required = ("wavelength", "atomic_number", "gofnt", "full_name")
+    missing = [name for name in required if name not in line_list]
     if missing:
         msg = f"line_list is missing required variables: {', '.join(missing)}"
-        raise ValueError(msg)
-    if "logT" not in line_list.coords:
-        msg = "line_list must include a logT coordinate"
         raise ValueError(msg)
     if "logT" not in line_list.gofnt.dims:
         msg = "line_list.gofnt must include a logT dimension"
         raise ValueError(msg)
-    missing_transition = [
-        name
-        for name in ("wavelength", "atomic_number", "gofnt", "full_name")
-        if "transition" not in line_list[name].dims
-    ]
+    missing_transition = [name for name in required if "transition" not in line_list[name].dims]
     if missing_transition:
         msg = f"line_list variables must include a transition dimension: {', '.join(missing_transition)}"
         raise ValueError(msg)
@@ -401,27 +389,14 @@ def _validate_line_list(line_list: xr.Dataset) -> xr.Dataset:
     if any(not isinstance(name, (str, np.str_)) or not name.strip() for name in line_list.full_name.values):
         msg = "line_list.full_name must contain non-empty strings"
         raise ValueError(msg)
-    wavelength_unit = require_unit(
-        line_list,
-        "wavelength",
-        "line_list.wavelength",
-        convertible_to=u.AA,
-    )
-    gofnt_unit = require_unit(
-        line_list,
-        "gofnt",
-        "line_list.gofnt",
-        convertible_to=u.erg * u.cm**3 / (u.s * u.sr),
-    )
+    converted = {}
+    for name, target in (("wavelength", u.AA), ("gofnt", u.erg * u.cm**3 / (u.s * u.sr))):
+        unit = require_unit(line_list, name, f"line_list.{name}", convertible_to=target)
+        converted[name] = (line_list[name] * unit.to(target)).assign_attrs(
+            {**line_list[name].attrs, "units": str(target)}
+        )
     require_unit(line_list, "logT", "line_list.logT", coord_only=True, convertible_to=u.dex(u.K))
-    wavelength = (line_list.wavelength * wavelength_unit.to(u.AA)).assign_attrs(
-        {**line_list.wavelength.attrs, "units": str(u.AA)}
-    )
-    gofnt_target_unit = u.erg * u.cm**3 / (u.s * u.sr)
-    gofnt = (line_list.gofnt * gofnt_unit.to(gofnt_target_unit)).assign_attrs(
-        {**line_list.gofnt.attrs, "units": str(gofnt_target_unit)}
-    )
-    return line_list.assign(wavelength=wavelength, gofnt=gofnt)
+    return line_list.assign(converted)
 
 
 def _validate_main_lines(line_names: tuple[str, ...], main_lines: Sequence[str]) -> tuple[str, ...]:
@@ -442,17 +417,9 @@ def _validate_main_lines(line_names: tuple[str, ...], main_lines: Sequence[str])
     return main_lines
 
 
-def _atomic_mass_from_atomic_number(atomic_number: xr.DataArray, elements, atomic_mass_unit: float) -> xr.DataArray:
-    atomic_mass = atomic_number.copy()
-    masses = np.array([elements[int(value)].mass for value in atomic_mass.data.reshape(-1)])
-    atomic_mass.data = masses.reshape(atomic_mass.shape) * atomic_mass_unit
-    return atomic_mass
-
-
 def _summed_gaussians(
     row: np.ndarray,
     n_rows: int,
-    n_main: int,
     wavelength_grid: xr.DataArray,
     line_centers: xr.DataArray,
     line_widths: xr.DataArray,
@@ -464,8 +431,7 @@ def _summed_gaussians(
     area_at_center: xr.DataArray | None = None,
 ) -> tuple[np.ndarray, xr.DataArray]:
     """
-    Sum each transition's Gaussian into its row, ``row[i]``; rows below ``n_main`` are
-    main lines.
+    Sum each transition's Gaussian into its row, ``row[i]``.
 
     Returns the sums along a leading row axis and a trailing ``wavelength_bin`` axis,
     and a template with the dimensions and coordinates of one line between them.
@@ -517,9 +483,6 @@ def _summed_gaussians(
             )
         if area:
             block = block * area[0][i][..., None]
-        if row[i] < n_main:
-            # Each transition of a main line is a response of its own, in gofnt's dtype; contaminants add unrounded.
-            block = block.astype(summed.dtype, copy=False)
         summed[row[i], ..., start:stop] += block
     return summed, template
 

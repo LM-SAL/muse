@@ -1,0 +1,1 @@
+``format_docstring`` of ``muse.utils.documentation`` no longer takes the name of the defaults object as its first argument: it always reads ``DEFAULTS_MUSE``, so ``@format_docstring("DEFAULTS_MUSE", param="field")`` becomes ``@format_docstring(param="field")``.

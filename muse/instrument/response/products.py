@@ -28,6 +28,7 @@ from muse.instrument.atomic.cache import (
 )
 from muse.instrument.atomic.continuum import _centers_to_edges
 from muse.instrument.atomic.linelist import (
+    _TRANSITION_FORMAT,
     _validate_wavelength_range,
     boost_transitions,
     rank_line_list,
@@ -63,6 +64,9 @@ _DOPPLER_VELOCITY = np.arange(-1000, 1010, 10) * u.km / u.s
 _CONTINUUM_DOPPLER_VELOCITY = np.arange(-1000, 1001, 200) * u.km / u.s
 _ANGSTROM = {"units": str(u.AA)}
 _VERSION_ATTRS = ("chianti_version", "chiantipy_version", "fiasco_version")
+# What an imager product holds along line, in its settings digest: one made when the imager response was a single
+# summed entry is not kept as this call's.
+_IMAGER_ENTRIES = {"imager_response_entries": "the lines and each continuum component"}
 
 
 @u.quantity_input(doppler_velocity=u.km / u.s, line_list_wavelength_range=u.AA)
@@ -470,7 +474,8 @@ def generate_ci_responses(
             raise ValueError(msg)
         doppler_velocity = _or_default(doppler_velocity, _DOPPLER_VELOCITY)
         run = _Run(generate_ci_responses, settings, call_inputs, doppler_velocity)
-        _require_ci_files(run.effective_areas, instrument_defaults)
+        for area in run.effective_areas:
+            _detector_kwargs(area, "CI", instrument_defaults)  # refuses a file of an unknown detector before any work
         needed_range = effective_area_wavelength_range(run.effective_areas)
         load_line_list = _line_list_loader(
             run,
@@ -489,12 +494,8 @@ def generate_ci_responses(
                 "response_DN": (f"ci_{_channel(area)}", "_DN"),
             }
 
-        def settings_of(_area: xr.Dataset) -> dict:
-            # What a product holds along line: one made when the imager response was a single
-            # summed entry is not kept as this call's.
-            return {"imager_response_entries": "the lines and each continuum component"}
-
-        for abundance, tasks in run.plan(names_of, settings_of).items():
+        run._shaping.update(_IMAGER_ENTRIES)
+        for abundance, tasks in run.plan(names_of).items():
             line_list = load_line_list(abundance) if tasks else None
             for area, plasma_point, names in tasks:
                 continuum = None
@@ -618,17 +619,14 @@ class _Run:
         """
         return load(self.cache_directory, **self._cache_options, **kwargs)
 
-    def plan(
-        self, names_of: Callable[[xr.Dataset], dict], settings_of: Callable[[xr.Dataset], dict] | None = None
-    ) -> dict[str, list[tuple]]:
+    def plan(self, names_of: Callable[[xr.Dataset], dict]) -> dict[str, list[tuple]]:
         """
         Name every product, and return per abundance the ``(effective area, plasma
         point, names)`` of every group with a product missing.
 
         ``names_of(area)`` maps a key of the caller's choice to the ``(prefix, units
-        tag)`` of each product; ``settings_of(area)`` gives what else shapes them, such
-        as what an imager response holds along ``line``. A name is a product's path
-        below the output directory, without suffix.
+        tag)`` of each product. A name is a product's path below the output directory,
+        without suffix.
         """
         tasks = {
             abundance: [
@@ -654,9 +652,8 @@ class _Run:
             raise ValueError(msg)
         for group in tasks.values():
             for area, _, names in group:
-                per_area = settings_of(area) if settings_of else {}
                 # The second is the digest that products written before the grids used were digested hold.
-                digests = self._settings_digest(area, per_area), self._settings_digest(area, per_area, as_passed=True)
+                digests = self._settings_digest(area), self._settings_digest(area, as_passed=True)
                 self._settings_digests.update(dict.fromkeys(names.values(), digests))
         for name in every_name:
             kept = self._paths[name] = self.output_directory / f"{name}.zarr.zip"
@@ -690,7 +687,7 @@ class _Run:
             for abundance, group in tasks.items()
         }
 
-    def _settings_digest(self, area: xr.Dataset, per_area: dict, *, as_passed: bool = False) -> str:
+    def _settings_digest(self, area: xr.Dataset, *, as_passed: bool = False) -> str:
         """
         A digest of all that shapes a product of ``area``: with the grids used, or with
         those arguments ``as_passed``, where `None` stands for a default.
@@ -699,7 +696,6 @@ class _Run:
         values = {
             **self._shaping,
             **({} if as_passed else self._grids_used),
-            **per_area,
             "effective_area": [area.effective_area, area.effective_area.attrs.get("units"), detector],
         }
         digest = hashlib.sha256()
@@ -716,8 +712,9 @@ class _Run:
             logger.info(f"Keeping the existing {self._done[name].name}")
             return
         # One dimension order for every product, whatever order its parts came in.
+        # Without the area's scalar channel: it would clash with the channel a detector response carries along line.
         dataset = (
-            dataset.assign(effective_area=_curve(area))
+            dataset.assign(effective_area=area.effective_area.reset_coords("channel", drop=True))
             .transpose("line", "doppler_velocity", "logT", self.request.plasma_dim, ..., missing_dims="ignore")
             .assign_attrs(
                 author=self.author,
@@ -760,7 +757,6 @@ def _write_sg_products(
     Write the products of one SG channel at one plasma point.
     """
     channel = _channel(area) * u.AA
-    curve = _curve(area)
     grid = _sg_waveband_grid(_channel(area), instrument_defaults)
 
     def photon_response(lines: xr.Dataset, **kwargs) -> xr.Dataset:
@@ -796,7 +792,7 @@ def _write_sg_products(
     in_waveband = (
         (line_list.wavelength >= lower) & (line_list.wavelength <= upper) & ~line_list.full_name.isin(main_lines)
     )
-    ranked = rank_line_list(line_list.isel(transition=in_waveband.values), curve).isel(
+    ranked = rank_line_list(line_list.isel(transition=in_waveband.values), area).isel(
         transition=slice(maximum_contaminants)
     )
     if ranked.sizes["transition"] == 0:
@@ -833,8 +829,7 @@ def _write_ci_products(
     The waveband cube and the imager response of one channel at one plasma point.
     """
     channel = _channel(area) * u.AA
-    curve = _curve(area)
-    edges = create_log_wavelength_edges(curve.wavelength.values[[0, -1]] * u.AA, bin_fractional_width)
+    edges = create_log_wavelength_edges(area.wavelength.values[[0, -1]] * u.AA, bin_fractional_width)
     ranked = rank_line_list(line_list, area).isel(transition=slice(maximum_lines))
     cube = create_spectral_response(
         ranked,
@@ -858,11 +853,7 @@ def _write_ci_products(
         versions = {f"continuum_{key}": value for key, value in continuum.attrs.items() if key in _VERSION_ATTRS}
         # join="exact": a continuum on another grid than the lines raises instead of filling NaN.
         cube = xr.concat(
-            [cube, folded.transpose(*cube.spectral_response.dims, "bound", missing_dims="ignore")],
-            dim="line",
-            data_vars="all",
-            combine_attrs="override",
-            join="exact",
+            [cube, folded], dim="line", data_vars="all", combine_attrs="override", join="exact"
         ).assign_attrs(versions)
         # The attributes are the lines'; the calls that made the continuum join the history here.
         _inherit_history(cube, folded)
@@ -910,10 +901,7 @@ def _line_list_loader(
     # Before a line list is created; checked again where a transition is matched.
     for transition in (*(transition_boosts or {}), *transition_selection):
         if not isinstance(transition, tuple | list) or len(transition) != 3:
-            msg = (
-                "a transition is (ion_name, lower_level_index, upper_level_index), such as ('fe_9', 1, 13); "
-                f"got {transition!r}"
-            )
+            msg = f"{_TRANSITION_FORMAT}; got {transition!r}"
             raise ValueError(msg)
 
     def load(abundance: str) -> xr.Dataset:
@@ -966,14 +954,6 @@ def _channel(area: xr.Dataset) -> int:
     return round(float(area.channel))
 
 
-def _curve(area: xr.Dataset) -> xr.DataArray:
-    """
-    The area along ``wavelength`` alone: its scalar ``channel`` would clash with the
-    ``channel`` a detector response carries along ``line``.
-    """
-    return area.effective_area.reset_coords("channel", drop=True)
-
-
 def _detector_kwargs(area: xr.Dataset, detector: str, instrument_defaults: InstrumentDefaults) -> dict[str, u.Quantity]:
     """
     The detector of an effective area for `transform_response_units`: its file's
@@ -1001,40 +981,13 @@ def _line_tag(line: str) -> str:
     return "".join(line.split())
 
 
-def _sg_channels(instrument_defaults: InstrumentDefaults) -> tuple[int, ...]:
-    return tuple(int(channel) for channel in _required(instrument_defaults, "channel_spectral_order_SG").channel.values)
-
-
-def _ci_channels(instrument_defaults: InstrumentDefaults) -> tuple[int, ...]:
-    """
-    The imager channels: those with a gain or pair energy in the defaults.
-    """
-    tables = (instrument_defaults.gain_CI, instrument_defaults.pair_energy_CI)
-    return tuple(sorted({int(channel) for table in tables if table is not None for channel in table.channel.values}))
-
-
 def _require_sg_files(effective_areas: list[xr.Dataset], instrument_defaults: InstrumentDefaults) -> None:
-    sg_channels = _sg_channels(instrument_defaults)
+    sg_channels = _required(instrument_defaults, "channel_spectral_order_SG").channel.values.tolist()
     for area in effective_areas:
-        file_name = area.attrs["effective_area_file"]
         if _channel(area) not in sg_channels:
             msg = (
-                f"{file_name} is of channel {_channel(area)} Angstrom; SG products exist for the MUSE channels "
-                f"{', '.join(map(str, sg_channels))}"
-            )
-            raise ValueError(msg)
-
-
-def _require_ci_files(effective_areas: list[xr.Dataset], instrument_defaults: InstrumentDefaults) -> None:
-    ci_channels = _ci_channels(instrument_defaults)
-    for area in effective_areas:
-        file_name = area.attrs["effective_area_file"]
-        missing = [name for name in ("gain", "pair_energy") if name not in area.attrs]
-        if missing and _channel(area) not in ci_channels:
-            msg = (
-                f"{file_name} is of channel {_channel(area)} Angstrom, which is no channel of the MUSE imager "
-                f"({', '.join(map(str, ci_channels))}), so it must give {' and '.join(missing)} in its attributes, "
-                "as create_aia_effective_area does"
+                f"{area.attrs['effective_area_file']} is of channel {_channel(area)} Angstrom; "
+                f"SG products exist for the MUSE channels {', '.join(map(str, sg_channels))}"
             )
             raise ValueError(msg)
 

@@ -107,15 +107,6 @@ def _validate_inputs(vdem: xr.Dataset, response: xr.Dataset, sum_over: Sequence[
         msg = "vdem has a slit dimension but the response, on detector_x_pixel, does not: detector pixels are those of one slit"
         raise ValueError(msg)
     _check_shared_indexes(vdem.vdem, response.detector_response, "response")
-    require_unit(response, "line_wavelength", "response.line_wavelength", coord_only=True, convertible_to=u.AA)
-    if "slit" not in response.detector_response.dims or "slit" not in sum_over:
-        require_unit(
-            response,
-            "detector_wavelength",
-            "response.detector_wavelength",
-            coord_only=True,
-            convertible_to=u.AA,
-        )
     return vdem_unit, response_unit
 
 
@@ -202,11 +193,7 @@ def vdem_synthesis(
         With ``backend="torch"`` on an accelerator, if one row of the product does not fit
         next to the response.
     """
-    renames = {
-        old: new
-        for old, new in _WAVELENGTH_SPACE_ALIASES.items()
-        if (old in response.variables or old in response.dims) and new not in response.variables
-    }
+    renames = {old: new for old, new in _WAVELENGTH_SPACE_ALIASES.items() if old in response and new not in response}
     if renames:
         logger.info(f"Accepting wavelength-space response names, renaming: {renames}")
         response = response.rename(renames)
@@ -216,6 +203,11 @@ def vdem_synthesis(
     if density is not None:
         sum_over = (*sum_over, "logD")
     vdem_unit, response_unit = _validate_inputs(vdem, response, sum_over)
+    # detector_wavelength runs along slit, which it would bring back once summed away.
+    names = ["line_wavelength"]
+    if "slit" not in response.detector_response.dims or "slit" not in sum_over:
+        names.append("detector_wavelength")
+    wavelengths = {name: coord_as_unit(response, name, u.AA, f"response.{name}") for name in names}
     # join="exact" compares numbers, so the response's axes take the VDEM's units first.
     for name, unit in (("logT", u.dex(u.K)), ("doppler_velocity", u.km / u.s)):
         if name in vdem.vdem.xindexes and name in response.detector_response.xindexes:
@@ -271,7 +263,6 @@ def vdem_synthesis(
                 output_core_dims=[output_dims],
                 join="exact",
                 dask="allowed",
-                keep_attrs=True,
             )
             for vdem_values, detector_response in pairs
         )
@@ -299,24 +290,8 @@ def vdem_synthesis(
             and (name not in restored or response_only_dims.intersection(coord.dims))
         }
     )
-    restored |= {
-        dim: (vdem[dim] if dim in vdem.vdem.dims else response[dim])
-        for dim in ds.flux.dims
-        if dim not in restored and dim not in ds.coords
-    }
-    ds = ds.assign_coords(restored)
-    ds = ds.assign_coords(line_wavelength=coord_as_unit(response, "line_wavelength", u.AA, "response.line_wavelength"))
-    # detector_wavelength runs along slit, which it would bring back once summed away.
-    slit_summed = "slit" in response.detector_response.dims and "slit" not in ds.flux.dims
-    if not slit_summed and "detector_wavelength" in response.coords:
-        ds = ds.assign_coords(
-            detector_wavelength=coord_as_unit(
-                response,
-                "detector_wavelength",
-                u.AA,
-                "response.detector_wavelength",
-            )
-        )
+    restored |= {dim: np.arange(n) for dim, n in ds.flux.sizes.items() if dim not in restored and dim not in ds.coords}
+    ds = ds.assign_coords(restored).assign_coords(wavelengths)
     update_attrs(ds, vdem)
     update_attrs(ds, response)
     add_history(

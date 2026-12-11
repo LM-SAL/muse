@@ -20,7 +20,6 @@ from muse.instrument.atomic.backends import (
     _import_fiasco,
     _initialize_chianti,
     _map_ion_groups,
-    _plasma_axis_units,
     _validate_plasma_inputs,
 )
 from muse.utils.utils import add_history, coord_as_unit, require_unit
@@ -32,6 +31,8 @@ __all__ = [
     "rank_line_list",
     "select_transitions",
 ]
+
+_TRANSITION_FORMAT = "a transition is (ion_name, lower_level_index, upper_level_index), such as ('fe_9', 1, 13)"
 
 
 def create_chianti_line_list(
@@ -69,14 +70,12 @@ def create_chianti_line_list(
     wavelength_range : `astropy.units.Quantity`
         Lowest and highest wavelength, convertible to Angstrom.
     minimum_abundance : `float`, optional
-        Finite positive minimum elemental abundance to keep. Mutually exclusive
-        with ``element_list`` and ``ion_list``.
+        Finite positive minimum elemental abundance to keep.
     element_list : `list` of `str`, optional
         CHIANTI element symbols to include, such as ``"fe"`` and ``"o"``.
-        Mutually exclusive with ``ion_list`` and ``minimum_abundance``.
     ion_list : `list` of `str`, optional
-        CHIANTI ion names to include, such as ``"fe_9"``. Mutually exclusive
-        with ``element_list`` and ``minimum_abundance``.
+        CHIANTI ion names to include, such as ``"fe_9"``. Give exactly one of
+        ``minimum_abundance``, ``element_list`` and ``ion_list``.
 
     Returns
     -------
@@ -88,16 +87,13 @@ def create_chianti_line_list(
     The ``XUVTOP`` environment variable must point to a local CHIANTI database.
     ChiantiPy's ``gui`` default is forced off for headless batch jobs.
     """
-    temperature, plasma_grid, wavelength_range = _validate_line_list_inputs(
-        temperature, density, pressure, wavelength_range
-    )
+    temperature, plasma_grid = _validate_plasma_inputs(temperature, density, pressure)
+    wavelength_range = _validate_wavelength_range(wavelength_range)
     minimum_abundance, element_list, ion_list = _validate_species_selection(minimum_abundance, element_list, ion_list)
 
     chiantipy_version, ch = _initialize_chianti()
 
-    temperature_broadcast, density_broadcast, plasma_coords = _broadcast_plasma_grid(
-        temperature, plasma_grid, by_density=density is not None
-    )
+    temperature_broadcast, density_broadcast, plasma_coords = _broadcast_plasma_grid(temperature, plasma_grid)
     temperature_flat = temperature_broadcast.data.reshape(-1)
     density_flat = density_broadcast.data.reshape(-1)
 
@@ -143,7 +139,7 @@ def _chianti_bunch_to_dataset(
     *,
     temperature: xr.DataArray,
     temperature_broadcast: xr.DataArray,
-    plasma_coords: dict[str, np.ndarray],
+    plasma_coords: dict[str, tuple],
     wavelength_range: tuple[float, float],
     chiantipy_version: str,
 ) -> xr.Dataset:
@@ -154,10 +150,6 @@ def _chianti_bunch_to_dataset(
     import ChiantiPy.tools.io as chio
 
     ion_names = bunch.Intensity["ionS"]
-    name_info = {
-        ion: {"spectroscopic": bunch.IonInstances[ion].Spectroscopic, "Z": bunch.IonInstances[ion].Z}
-        for ion in np.unique(ion_names)
-    }
     per_transition = {
         "ion_name": ion_names,
         "wavelength": bunch.Intensity["wvl"],
@@ -165,8 +157,8 @@ def _chianti_bunch_to_dataset(
         "upper_level_label": bunch.Intensity["pretty2"],
         "lower_level_index": bunch.Intensity["lvl1"],
         "upper_level_index": bunch.Intensity["lvl2"],
-        "spectroscopic_name": np.array([name_info[ion]["spectroscopic"] for ion in ion_names]),
-        "atomic_number": np.array([name_info[ion]["Z"] for ion in ion_names]),
+        "spectroscopic_name": np.array([bunch.IonInstances[ion].Spectroscopic for ion in ion_names]),
+        "atomic_number": np.array([bunch.IonInstances[ion].Z for ion in ion_names]),
         "observed": bunch.Intensity["obs"] == "Y",
     }
     gofnt_values = bunch.Intensity["intensity"].reshape((*temperature_broadcast.data.shape, -1))
@@ -187,7 +179,7 @@ def _line_list_dataset(
     *,
     temperature: xr.DataArray,
     temperature_broadcast: xr.DataArray,
-    plasma_coords: dict[str, np.ndarray],
+    plasma_coords: dict[str, tuple],
     wavelength_range: tuple[float, float],
     attrs: dict,
 ) -> xr.Dataset:
@@ -209,22 +201,10 @@ def _line_list_dataset(
     line_list.wavelength.attrs["units"] = str(u.AA)
     line_list.gofnt.attrs["units"] = "erg cm3 / (s sr)"
     line_list.logT.attrs["units"] = str(u.dex(u.K))
-    for plasma_dim in plasma_coords:
-        line_list[plasma_dim].attrs["units"] = _plasma_axis_units(plasma_dim)
 
     in_range = (line_list.wavelength >= wavelength_range[0]) & (line_list.wavelength <= wavelength_range[1])
     # isel copies every array, gofnt included: skipped when nothing is cut.
     return line_list if bool(in_range.all()) else line_list.isel(transition=in_range)
-
-
-def _validate_line_list_inputs(
-    temperature: u.Quantity,
-    density: u.Quantity | None,
-    pressure: u.Quantity | None,
-    wavelength_range: u.Quantity | None,
-) -> tuple[xr.DataArray, xr.DataArray, tuple[float, float]]:
-    temperature, plasma_grid = _validate_plasma_inputs(temperature, density, pressure)
-    return temperature, plasma_grid, _validate_wavelength_range(wavelength_range)
 
 
 def _validate_wavelength_range(wavelength_range: u.Quantity | None) -> tuple[float, float]:
@@ -251,7 +231,7 @@ def _validate_wavelength_range(wavelength_range: u.Quantity | None) -> tuple[flo
 
 
 def _normalize_species_names(values: list[str] | tuple[str, ...], name: str, pattern: str) -> list[str]:
-    if isinstance(values, str) or not isinstance(values, list | tuple):
+    if not isinstance(values, list | tuple):
         msg = f"{name} must be a list of strings"
         raise TypeError(msg)
     if not values or any(not isinstance(value, str) or not value.strip() for value in values):
@@ -355,9 +335,8 @@ def create_fiasco_line_list(
     both.
     """
     call_inputs = dict(locals())
-    temperature, plasma_grid, wavelength_range = _validate_line_list_inputs(
-        temperature, density, pressure, wavelength_range
-    )
+    temperature, plasma_grid = _validate_plasma_inputs(temperature, density, pressure)
+    wavelength_range = _validate_wavelength_range(wavelength_range)
     if ion_list is not None:
         ion_list = _normalize_species_names(ion_list, "ion_list", r"[a-z]{1,2}_[1-9][0-9]*d?")
     minimum_abundance = float(minimum_abundance)
@@ -366,9 +345,7 @@ def create_fiasco_line_list(
         raise ValueError(msg)
     fiasco = _import_fiasco()
 
-    temperature_broadcast, density_broadcast, plasma_coords = _broadcast_plasma_grid(
-        temperature, plasma_grid, by_density=density is not None
-    )
+    temperature_broadcast, density_broadcast, plasma_coords = _broadcast_plasma_grid(temperature, plasma_grid)
     temperature_flat = temperature_broadcast.data.reshape(-1) * u.K
     density_flat = density_broadcast.data.reshape(-1) * u.cm**-3
     ion_kwargs = _fiasco_ion_kwargs(abundance, hdf5_dbase_root)
@@ -569,10 +546,7 @@ def _match_transition(line_list: xr.Dataset, transition: tuple[str, int, int]) -
     The mask of the one transition ``(ion_name, lower_level_index, upper_level_index)``.
     """
     if isinstance(transition, str) or len(transition) != 3:
-        msg = (
-            "a transition is (ion_name, lower_level_index, upper_level_index), such as ('fe_9', 1, 13); "
-            f"got {transition!r}"
-        )
+        msg = f"{_TRANSITION_FORMAT}; got {transition!r}"
         raise ValueError(msg)
     ion_name, lower, upper = transition
     matches = (

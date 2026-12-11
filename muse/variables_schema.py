@@ -23,7 +23,7 @@ class FrozenDict(dict):
     A read-only `dict`.
 
     Unlike `types.MappingProxyType`, it pickles, so frozen defaults work with
-    multiprocessing; array values are writable again after unpickling.
+    multiprocessing.
     """
 
     def _readonly(self, *_args, **_kwargs):
@@ -32,8 +32,6 @@ class FrozenDict(dict):
 
     __setitem__ = _readonly
     __delitem__ = _readonly
-    __or__ = _readonly
-    __ror__ = _readonly
     __ior__ = _readonly
     clear = _readonly
     pop = _readonly
@@ -81,19 +79,17 @@ def _data_array(unit=None):
     return converters.optional(to_unit)
 
 
-def _optional_int(value, attribute):
+def _integer(value, attribute):
     """
     Converter: accept integer values, including numpy integer scalars, but reject bools.
     """
-    if value is None:
-        return None
     if isinstance(value, bool) or not isinstance(value, numbers.Integral):
         msg = f"{attribute.name} must be an integer, not {type(value).__name__}"
         raise TypeError(msg)
     return int(value)
 
 
-_int_converter = Converter(_optional_int, takes_field=True)
+_int_converter = converters.optional(Converter(_integer, takes_field=True))
 
 
 def _frozen_lines(value):
@@ -153,8 +149,9 @@ class InstrumentDefaults:
     different channels from one another.
 
     Fields cannot be reassigned; make a modified copy with `attrs.evolve`. Array buffers
-    are read-only, but xarray can still change the ``.data``, coordinates, ``.attrs``
-    and ``.encoding`` of an `xarray.DataArray` field, so instances are unhashable.
+    are read-only (writable again after unpickling), but xarray can still change the
+    ``.data``, coordinates, ``.attrs`` and ``.encoding`` of an `xarray.DataArray` field,
+    so instances are unhashable.
     """
 
     # Context Imager (CI) parameters
@@ -282,13 +279,11 @@ class InstrumentDefaults:
     """
 
     def __repr__(self) -> str:
-        lines = []
-        for attribute in fields(type(self)):
-            value = getattr(self, attribute.name)
-            if value is None:
-                continue
-            text = "\n        ".join(repr(value).splitlines())
-            lines.append(f"    {attribute.name}={text},")
+        lines = [
+            f"    {a.name}=" + "\n        ".join(repr(value).splitlines()) + ","
+            for a in fields(type(self))
+            if (value := getattr(self, a.name)) is not None
+        ]
         return f"{type(self).__name__}(\n" + "\n".join(lines) + "\n)"
 
     def __attrs_post_init__(self):
