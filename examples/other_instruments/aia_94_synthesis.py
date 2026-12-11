@@ -23,7 +23,7 @@ import astropy.units as u
 
 import sunpy.visualization.colormaps  # NOQA: F401 - registers the SDO colormaps with matplotlib
 
-from muse.data import open_example_dataset, save_example_dataset
+from muse.data import open_example_dataset
 from muse.instrument import (
     align_response_and_vdem,
     create_aia_effective_area,
@@ -102,11 +102,6 @@ image.plot(
     cmap="sdoaia94",
 )
 ax.set_title("Synthesized AIA 94 Å image (five Fe lines)")
-
-output = save_example_dataset(
-    image.to_dataset(name="flux").assign_attrs(spectrum.attrs), "aia_94_synthetic_image.zarr.zip"
-)
-print(f"Saved {output}")
 
 ##############################################################################
 # One then can separate the hot and cool components:
