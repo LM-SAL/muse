@@ -73,8 +73,7 @@ examples/              sphinx-gallery scripts (looser lint rules)
 - `pytest` with `pytest.ini`. **Warnings are errors** (`filterwarnings = error`) — new `DeprecationWarning` fails CI; fix it or add justified ignore with comment/issue link.
 - Doctest collection is on for docstrings and `.rst` (`doctest_plus`, `--doctest-rst`); there are none today, and a `>>>` example you add runs as a test.
 - Tests live in `muse/<subpkg>/tests/test_*.py`. Build inputs from `muse/tests/helpers.py` fakes + `conftest.py` fixtures; avoid real data files.
-- `remote_data`/`online` markers gate network tests (`remote_data_strict = true`); `chianti` gates tests requiring a local CHIANTI database; default runs exclude all of them. `mpl_image_compare` applied via `figure_test` decorator, not by hand.
-- In `test_*.py`, `assert` and `N806` allowed (relaxed in `.ruff.toml`).
+- `remote_data` marker gates network tests (`remote_data_strict = true`); `chianti` gates tests requiring a local CHIANTI database; default runs exclude both. `mpl_image_compare` applied via `figure_test` decorator, not by hand.
 
 ## Changelog & PRs
 

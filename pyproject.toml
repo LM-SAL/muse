@@ -48,7 +48,6 @@ optional-dependencies.fiasco = [
 ]
 optional-dependencies.dev = ["muse[all,docs,tests]", "setuptools-scm>=10.2.0"]
 optional-dependencies.docs = [
-  "muse",
   "matplotlib>=3.11.0",
   "joblib>=1.5.0", # for parallel sphinx-gallery builds (MUSE_GALLERY_PARALLEL)
   "memory_profiler>=0.61.0", # for sphinx-gallery memory usage
@@ -65,7 +64,6 @@ optional-dependencies.docs = [
   "sphinx>=9.1.0",
   "sphinxcontrib-bibtex>=2.7.0",
   "sphinxext-opengraph>=0.13.0",
-  "tabulate>=0.10.0",
   "aiapy>=0.12.0",
   "eclipse>=0.16.2",
 ]
