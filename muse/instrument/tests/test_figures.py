@@ -8,14 +8,7 @@ import astropy.units as u
 from muse.instrument.response.detector import map_response_to_sg_detector
 from muse.instrument.response.io import align_response_and_vdem
 from muse.instrument.response.spectral import create_spectral_response
-from muse.tests.helpers import (
-    EXACT_STYLE,
-    TESTED_STYLE,
-    fake_effective_area,
-    fake_line_list,
-    fake_response,
-    figure_test,
-)
+from muse.tests.helpers import EXACT_STYLE, TESTED_STYLE, fake_effective_area, fake_line_list, figure_test
 from muse.variables import DEFAULTS_MUSE
 
 SPEED_OF_LIGHT = const.c.to_value(u.km / u.s)
@@ -156,13 +149,12 @@ def test_map_response_to_sg_detector_slits():
 
 
 @figure_test
-def test_align_response_and_vdem_velocities():
+def test_align_response_and_vdem_velocities(response):
     """
     The response of one line at three detector pixels against Doppler velocity (lines),
     and the same after alignment to a VDEM with a finer velocity grid (dots, on the
     lines).
     """
-    response = fake_response()
     velocity, logT = np.arange(-300.0, 301.0, 37.5), 6.4
     vdem = xr.Dataset(
         {"vdem": (("logT", "doppler_velocity"), np.ones((1, velocity.size)), {"units": "1e27 / cm5"})},

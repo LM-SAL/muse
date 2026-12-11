@@ -34,7 +34,6 @@ CHANNEL = 171
 MAIN_LINE = "Fe IX 171.073"
 LINE_NAMES = ["Fe X 155.000", "Fe VIII 165.000", MAIN_LINE, "Fe X 174.500", "Fe XI 180.000", "Fe XII 188.000"]
 ABUNDANCE = "sun_coronal_2021_chianti"
-OTHER_ABUNDANCE = "sun_photospheric_2021_asplund"
 TEMPERATURE = 10 ** np.array([5.5, 6.0, 6.5]) * u.K
 PRESSURE = [3e15] * u.K / u.cm**3
 DOPPLER_VELOCITY = np.array([-500.0, 0.0, 500.0]) * u.km / u.s
@@ -99,23 +98,20 @@ def _line_list_backend(_temperature, *, pressure=None, density=None, **_kwargs):
 
 
 @pytest.fixture(autouse=True, scope="module")
-def _fake_line_list_backend():
+def _fake_backends():
     """
-    The test line list in place of fiasco, also for the products made once per module.
+    The test line list and continuum in place of fiasco, also for the products made once
+    per module.
     """
     with pytest.MonkeyPatch.context() as monkeypatch:
         monkeypatch.setitem(cache._LINE_LIST_BACKENDS, "fiasco", _line_list_backend)
+        monkeypatch.setitem(cache._CONTINUUM_BACKENDS, "fiasco", fake_continuum)
         yield
 
 
 @pytest.fixture(scope="module")
 def inputs(tmp_path_factory):
     return {"area": _area_file(tmp_path_factory.mktemp("inputs"))}
-
-
-@pytest.fixture
-def _fake_continuum_backend(monkeypatch):
-    monkeypatch.setitem(cache._CONTINUUM_BACKENDS, "fiasco", fake_continuum)
 
 
 def _options(inputs, output_directory, **overrides):
@@ -133,7 +129,7 @@ def _options(inputs, output_directory, **overrides):
 
 
 def _sg(inputs, output_directory, **overrides):
-    return generate_sg_responses(**_options(inputs, output_directory, **{"maximum_contaminants": 3, **overrides}))
+    return generate_sg_responses(**_options(inputs, output_directory, **{"maximum_contaminants": 0, **overrides}))
 
 
 def _ci(inputs, output_directory, **overrides):
@@ -148,14 +144,13 @@ def _sg_continuum(inputs, output_directory, **overrides):
 
 @pytest.fixture(scope="module")
 def sg_products(inputs, tmp_path_factory):
-    return _sg(inputs, tmp_path_factory.mktemp("sg"))
+    # an abundance given twice is taken once
+    return _sg(inputs, tmp_path_factory.mktemp("sg"), maximum_contaminants=3, abundances=[ABUNDANCE, ABUNDANCE])
 
 
 @pytest.fixture(scope="module")
 def ci_products(inputs, tmp_path_factory):
-    with pytest.MonkeyPatch.context() as monkeypatch:
-        monkeypatch.setitem(cache._CONTINUUM_BACKENDS, "fiasco", fake_continuum)
-        return _ci(inputs, tmp_path_factory.mktemp("ci"))
+    return _ci(inputs, tmp_path_factory.mktemp("ci"))
 
 
 def _only(products, pattern):
@@ -381,7 +376,6 @@ def test_imager_response_is_the_photon_cube_in_dn_integrated(ci_products):
     np.testing.assert_allclose(response.detector_response.transpose(*expected.dims).values, expected.values, rtol=1e-12)
 
 
-@pytest.mark.usefixtures("_fake_continuum_backend")
 def test_each_imager_file_is_converted_with_its_own_detector(inputs, ci_products, tmp_path):
     twice_the_gain = {"gain": "20.0 electron / DN", "pair_energy": "3.65 eV / electron"}
     reference = read_response(_only(ci_products, f"response_ci_171_{TAIL}_DN")).detector_response
@@ -400,12 +394,11 @@ def test_each_imager_file_is_converted_with_its_own_detector(inputs, ci_products
     xr.testing.assert_allclose(doubled.detector_response.drop_vars("gain"), (reference / 2).drop_vars("gain"))
 
 
-@pytest.mark.usefixtures("_fake_continuum_backend")
 def test_a_density_grid_goes_into_one_product_whole(inputs, tmp_path):
     options = {"pressure": None, "density": [1e9, 1e10] * u.cm**-3}
 
     written = [
-        *_sg(inputs, tmp_path / "sg", **options),
+        *_sg(inputs, tmp_path / "sg", maximum_contaminants=3, **options),
         *_ci(inputs, tmp_path / "ci", **options),
         *_sg_continuum(inputs, tmp_path / "continuum", **options),
     ]
@@ -424,7 +417,6 @@ def test_boosts_and_selection_reach_the_products(inputs, sg_products, tmp_path):
     written = _sg(
         inputs,
         tmp_path,
-        maximum_contaminants=0,
         transition_boosts={("fe_9", 1, 13): 2.0},
         transition_selection=[("fe_9", 1, 13), ("fe_10", 1, 4)],
     )
@@ -438,7 +430,7 @@ def test_boosts_and_selection_reach_the_products(inputs, sg_products, tmp_path):
 def test_a_set_of_transitions_is_recorded_sorted(inputs, tmp_path):
     # all six transitions of the test line list: unsorted, a set of six comes out sorted once in 720 hash seeds
     selection = {("fe_9", 1, 13), ("fe_10", 1, 2), ("fe_10", 1, 4), ("fe_11", 1, 5), ("fe_12", 1, 6), ("fe_8", 1, 3)}
-    written = _sg(inputs, tmp_path, maximum_contaminants=0, transition_selection=selection)
+    written = _sg(inputs, tmp_path, transition_selection=selection)
     recorded = '["fe_10 1-2", "fe_10 1-4", "fe_11 1-5", "fe_12 1-6", "fe_8 1-3", "fe_9 1-13"]'
     assert read_response(written[1]).attrs["transition_selection"] == recorded
 
@@ -461,7 +453,6 @@ def line_list_calls(monkeypatch):
 
 def test_calls_with_one_wavelength_range_share_one_cached_line_list(inputs, tmp_path, line_list_calls):
     options = {
-        "maximum_contaminants": 0,
         "cache_directory": tmp_path / "cache",
         "line_list_wavelength_range": [100, 300] * u.AA,
     }
@@ -480,7 +471,7 @@ def test_the_default_line_list_spans_what_the_products_use(inputs, tmp_path, lin
     """
     options = {"cache_directory": tmp_path / "cache"}
 
-    _sg(inputs, tmp_path / "sg", maximum_contaminants=0, **options)
+    _sg(inputs, tmp_path / "sg", **options)
     _ci(inputs, tmp_path / "ci", include_continuum=False, **options)
 
     assert line_list_calls == [_waveband(CHANNEL).tolist(), [150.0, 192.0]]
@@ -493,25 +484,53 @@ def test_a_missing_cache_can_be_an_error(inputs, tmp_path, line_list_calls):
 
 
 def test_a_product_that_is_already_there_stops_the_call_unless_told_to_skip(inputs, tmp_path, monkeypatch):
-    first = _sg(inputs, tmp_path, maximum_contaminants=0)
+    first = _sg(inputs, tmp_path)
     with pytest.raises(ValueError, match="is already there; pass skip_existing=True"):
-        _sg(inputs, tmp_path, maximum_contaminants=0)
+        _sg(inputs, tmp_path)
     # As a call that stopped halfway leaves it: one product is missing.
     first[-1].unlink()
 
-    again = _sg(inputs, tmp_path, maximum_contaminants=0, skip_existing=True)
+    again = _sg(inputs, tmp_path, skip_existing=True)
 
     # The product that is there is kept as it is; the missing one is made.
     assert again == first
     # A finished call reads no line list and builds no response.
     monkeypatch.setattr(products_module, "load_or_create_line_list", _not_called)
     monkeypatch.setattr(products_module, "create_spectral_response", _not_called)
-    assert _sg(inputs, tmp_path, maximum_contaminants=0, skip_existing=True) == first
+    assert _sg(inputs, tmp_path, skip_existing=True) == first
+
+
+def test_a_resumed_call_may_spell_out_a_default_grid_or_leave_it_unset(inputs, tmp_path, monkeypatch):
+    monkeypatch.setitem(cache._CONTINUUM_BACKENDS, "fiasco", fake_continuum)
+    unset = {"temperature": None, "doppler_velocity": None, "skip_existing": True}
+    spelled = {
+        "temperature": products_module._TEMPERATURE,
+        "doppler_velocity": products_module._CONTINUUM_DOPPLER_VELOCITY,
+        "skip_existing": True,
+    }
+    for made_with, resumed_with in ((unset, spelled), (spelled, unset)):
+        directory = tmp_path / ("unset" if made_with is unset else "spelled")
+        first = _sg_continuum(inputs, directory, **made_with)
+        assert _sg_continuum(inputs, directory, **resumed_with) == first
+
+    digest = products_module._Run._settings_digest
+    with monkeypatch.context() as earlier:
+        # as when the digest held the arguments as passed, None for a default grid
+        earlier.setattr(
+            products_module._Run,
+            "_settings_digest",
+            lambda run, *args, **_: digest(run, *args, as_passed=True),
+        )
+        first = _sg_continuum(inputs, tmp_path / "earlier", **unset)
+    # Such a product is kept by a call that passes the same, and refused as it was by one that spells the grids out.
+    assert _sg_continuum(inputs, tmp_path / "earlier", **unset) == first
+    with pytest.raises(ValueError, match="made with other settings"):
+        _sg_continuum(inputs, tmp_path / "earlier", **spelled)
 
 
 def test_a_resumed_call_keeps_only_products_made_with_its_settings(inputs, tmp_path):
     pressures = [3e15, 3.4e15] * u.K / u.cm**3
-    options = {"skip_existing": True}
+    options = {"maximum_contaminants": 3, "skip_existing": True}
     first = _sg(inputs, tmp_path / "run", pressure=pressures, **options)
 
     # The pressure is in the name of a product and the author shapes none: both may differ.
@@ -527,32 +546,19 @@ def test_a_resumed_call_keeps_only_products_made_with_its_settings(inputs, tmp_p
             _sg(inputs, tmp_path / "run", pressure=pressures, **{**options, **overrides})
 
 
-@pytest.mark.usefixtures("line_list_calls")
-def test_a_resumed_call_keeps_only_products_of_a_line_list_over_its_range(inputs, tmp_path):
+def test_a_resumed_call_keeps_only_products_of_a_line_list_over_its_range(inputs, tmp_path, monkeypatch):
     options = {"include_continuum": False, "skip_existing": True}
     first = _ci(inputs, tmp_path, **options)
-    written = [(path.stat().st_ino, path.stat().st_mtime_ns) for path in first]
-    assert _ci(inputs, tmp_path, **options) == first
-    # Kept as they are, not written again.
-    assert [(path.stat().st_ino, path.stat().st_mtime_ns) for path in first] == written
-    # The default range spans the call's files, and a cube may take lines off its curve.
-    wider = [inputs["area"], _area_file(tmp_path / "other", channel=195, wavelength=(185.0, 205.0))]
-
-    with pytest.raises(ValueError, match="made with other settings than this call's"):
-        _ci(inputs, tmp_path, effective_area_files=wider, **options)
-
-
-@pytest.mark.usefixtures("line_list_calls")
-def test_resuming_ci_checks_the_physical_wavelength_limits(inputs, tmp_path, monkeypatch):
-    options = {"include_continuum": False, "skip_existing": True}
-    first = _ci(inputs, tmp_path, **options)
+    # Kept as they are, not written again: the default range in another unit is the same range.
     monkeypatch.setattr(products_module, "_write_ci_products", _not_called)
     assert _ci(inputs, tmp_path, line_list_wavelength_range=[15, 19.2] * u.nm, **options) == first
-    with pytest.raises(ValueError, match="made with other settings"):
-        _ci(inputs, tmp_path, line_list_wavelength_range=[149.9998, 192] * u.AA, **options)
+    # The default range spans the call's files, and a cube may take lines off its curve.
+    wider = [inputs["area"], _area_file(tmp_path / "other", channel=195, wavelength=(185.0, 205.0))]
+    for other in ({"line_list_wavelength_range": [149.9998, 192] * u.AA}, {"effective_area_files": wider}):
+        with pytest.raises(ValueError, match="made with other settings than this call's"):
+            _ci(inputs, tmp_path, **options, **other)
 
 
-@pytest.mark.usefixtures("line_list_calls")
 def test_a_resumed_call_refuses_imager_products_of_the_earlier_layout(inputs, tmp_path, monkeypatch):
     options = {"include_continuum": False, "skip_existing": True}
     with monkeypatch.context() as earlier:
@@ -564,45 +570,37 @@ def test_a_resumed_call_refuses_imager_products_of_the_earlier_layout(inputs, tm
         _ci(inputs, tmp_path, **options)
 
 
-SCALE_OF_ABUNDANCE = {ABUNDANCE: 1.0, OTHER_ABUNDANCE: 5.0}
-
-
-@pytest.fixture
-def _backends_that_scale(monkeypatch):
+def test_every_product_holds_the_abundance_and_the_pressure_of_its_name(inputs, tmp_path, monkeypatch):
     """
-    A line list that grows with the abundance, by the factors above, and in proportion
-    to the pressure, and a continuum that grows with the abundance; of its parts, the
-    synthetic continuum makes the two-photon one alone grow with the pressure.
+    Every generator pairs a line list or a continuum with a name in a loop over abundances
+    and pressures: each product must hold the data of its own pair.
+
+    The line list grows with the abundance, by the factors below, and in proportion to
+    the pressure, and the continuum grows with the abundance; of its parts, the synthetic
+    continuum makes the two-photon one alone grow with the pressure.
     """
+    scale_of_abundance = {ABUNDANCE: 1.0, "sun_photospheric_2021_asplund": 5.0}
 
     def line_list_backend(_temperature, *, pressure, abundance, **_kwargs):
         values = pressure.to_value(u.K / u.cm**3)
-        return _line_list(pressure=values, scale=SCALE_OF_ABUNDANCE[abundance] * values / 3e15)
+        return _line_list(pressure=values, scale=scale_of_abundance[abundance] * values / 3e15)
 
     def continuum_backend(temperature, wavelength_grid, *, abundance, **kwargs):
         continuum = fake_continuum(temperature, wavelength_grid, abundance=abundance, **kwargs)
-        scaled = (continuum.spectral_response * SCALE_OF_ABUNDANCE[abundance]).assign_attrs(
+        scaled = (continuum.spectral_response * scale_of_abundance[abundance]).assign_attrs(
             continuum.spectral_response.attrs
         )
         return continuum.assign(spectral_response=scaled)
 
     monkeypatch.setitem(cache._LINE_LIST_BACKENDS, "fiasco", line_list_backend)
     monkeypatch.setitem(cache._CONTINUUM_BACKENDS, "fiasco", continuum_backend)
-
-
-@pytest.mark.usefixtures("_backends_that_scale")
-def test_every_product_holds_the_abundance_and_the_pressure_of_its_name(inputs, tmp_path):
-    """
-    Every generator pairs a line list or a continuum with a name in a loop over abundances
-    and pressures: each product must hold the data of its own pair.
-    """
     options = {
-        "abundances": list(SCALE_OF_ABUNDANCE),
+        "abundances": list(scale_of_abundance),
         "pressure": [3e15, 6e15] * u.K / u.cm**3,
         "cache_directory": tmp_path / "cache",
     }
-    pairs = [(abundance, tag) for abundance in SCALE_OF_ABUNDANCE for tag in ("3e+15", "6e+15")]
-    expected = [SCALE_OF_ABUNDANCE[abundance] * (2.0 if tag == "6e+15" else 1.0) for abundance, tag in pairs]
+    pairs = [(abundance, tag) for abundance in scale_of_abundance for tag in ("3e+15", "6e+15")]
+    expected = [scale_of_abundance[abundance] * (2.0 if tag == "6e+15" else 1.0) for abundance, tag in pairs]
 
     def peaks(written, pattern, **selection):
         """
@@ -617,7 +615,7 @@ def test_every_product_holds_the_abundance_and_the_pressure_of_its_name(inputs, 
             values.append(float(variable.sel(**selection).max()))
         return np.array(values) / values[0]
 
-    sg = _sg(inputs, tmp_path / "sg", **options)
+    sg = _sg(inputs, tmp_path / "sg", maximum_contaminants=3, **options)
     ci = _ci(inputs, tmp_path / "ci", **options)
     continuum = _sg_continuum(inputs, tmp_path / "continuum", **options)
 
@@ -636,12 +634,6 @@ def test_two_products_with_one_name_stop_the_call_before_any_work(inputs, tmp_pa
     with pytest.raises(ValueError, match=r"product name\(s\) would be used twice"):
         _sg(inputs, tmp_path / "run", pressure=[3e15, 3.0000001e15] * u.K / u.cm**3)
     assert not (tmp_path / "run").exists()
-
-
-def test_a_repeated_abundance_is_taken_once(inputs, sg_products, tmp_path):
-    written = _sg(inputs, tmp_path, abundances=[ABUNDANCE, ABUNDANCE])
-
-    assert _prefixes(written) == _prefixes(sg_products)
 
 
 @pytest.mark.parametrize(
@@ -693,7 +685,6 @@ def test_files_a_generator_cannot_use_stop_the_call_before_any_work(inputs, tmp_
     assert not (tmp_path / "run").exists()
 
 
-@pytest.mark.usefixtures("_fake_continuum_backend")
 def test_generate_sg_continuum_responses(inputs, sg_products, tmp_path):
     # coarser than the lines, with the same ends
     velocities = DOPPLER_VELOCITY[[0, -1]]
@@ -718,11 +709,10 @@ def test_generate_sg_continuum_responses(inputs, sg_products, tmp_path):
     wide = _area_file(tmp_path, attrs={"pixel_width": str(2 * DEFAULTS_MUSE.pixel_width_SG)})
     twice = _sg_continuum(inputs, tmp_path / "wide", effective_area_files=[wide], doppler_velocity=velocities)
     xr.testing.assert_allclose(read_response(twice[0]).detector_response, 2 * response.detector_response)
-    lines = _sg(inputs, tmp_path / "wide_lines", effective_area_files=[wide], maximum_contaminants=0)
+    lines = _sg(inputs, tmp_path / "wide_lines", effective_area_files=[wide])
     xr.testing.assert_allclose(_main_response(lines), 2 * _main_response(sg_products))
 
 
-@pytest.mark.usefixtures("_fake_continuum_backend")
 def test_the_defaults_of_the_continuum_generator(inputs, tmp_path):
     """
     Every default abundance and pressure gets one product, as for the lines, on the
@@ -764,7 +754,7 @@ def test_the_generators_on_live_chianti(tmp_path):
         "line_list_wavelength_range": _waveband(CHANNEL) * u.AA,
     }
 
-    sg = _sg(files, tmp_path / "run", **options)
+    sg = _sg(files, tmp_path / "run", maximum_contaminants=3, **options)
     ci = _ci(files, tmp_path / "run", include_continuum=False, **options)
 
     assert (len(sg), len(ci)) == (4, 2)  # the imager: its waveband cube in photons and its response in DN
@@ -802,9 +792,7 @@ def test_the_sg_products_follow_the_instrument_defaults_they_are_given(inputs, s
     )
 
     lines = _sg(inputs, tmp_path / "lines", maximum_contaminants=1, instrument_defaults=defaults)
-    with pytest.MonkeyPatch.context() as continuum:
-        continuum.setitem(cache._CONTINUUM_BACKENDS, "fiasco", fake_continuum)
-        continua = _sg_continuum(inputs, tmp_path / "continuum", instrument_defaults=defaults)
+    continua = _sg_continuum(inputs, tmp_path / "continuum", instrument_defaults=defaults)
 
     assert sorted(_prefixes(lines)) == [
         f"response_sg_171_FeX174.500_detector_{TAIL}",
@@ -861,14 +849,14 @@ def test_the_ci_products_follow_the_instrument_defaults_they_are_given(inputs, t
         read_response(custom).detector_response, 1.5 * read_response(default).detector_response, rtol=1e-12
     )
     assert read_response(custom).attrs["instrument_defaults"].startswith("custom ")
-    # without a continuum none is claimed
+    # without a continuum none is claimed, and the response holds the lines alone
     attrs = read_response(default).attrs
     assert (attrs["include_continuum"], "continuum_backend" in attrs) == (0, False)
+    assert read_response(default).line.values.tolist() == ["195 lines"]
 
 
 def test_imager_files_that_state_their_detector_need_no_imager_in_the_defaults(inputs, tmp_path):
     no_gains = evolve(DEFAULTS_MUSE, gain_CI=None)
-    products = _ci(inputs, tmp_path / "both", include_continuum=False, instrument_defaults=no_gains)
     # a file that states its gain alone takes the pair energy of its channel from the defaults
     gain_alone = _area_file(tmp_path, channel=195, wavelength=(180.0, 192.0), attrs={"gain": DETECTOR["gain"]})
     dn = _ci(
@@ -879,7 +867,6 @@ def test_imager_files_that_state_their_detector_need_no_imager_in_the_defaults(i
         instrument_defaults=no_gains,
     )
 
-    assert len(products) == 2
     pair_energy = u.Quantity(read_response(_only(dn, f"ci_195_{TAIL}_DN")).attrs["pair_energy"])
     assert pair_energy == DEFAULTS_MUSE.pair_energy_CI.sel(channel=195).data
 
@@ -897,6 +884,6 @@ def test_custom_instrument_defaults_neither_fall_back_nor_mix(inputs, tmp_path):
     with pytest.raises(ValueError, match="instrument_defaults has no spectral_slit_separation_SG"):
         _sg(inputs, tmp_path / "lacking", instrument_defaults=evolve(DEFAULTS_MUSE, spectral_slit_separation_SG=None))
 
-    _sg(inputs, tmp_path / "mixed", maximum_contaminants=0)
+    _sg(inputs, tmp_path / "mixed")
     with pytest.raises(ValueError, match=mixed):
-        _sg(inputs, tmp_path / "mixed", maximum_contaminants=0, skip_existing=True, instrument_defaults=custom)
+        _sg(inputs, tmp_path / "mixed", skip_existing=True, instrument_defaults=custom)

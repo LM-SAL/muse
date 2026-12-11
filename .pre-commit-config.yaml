@@ -6,7 +6,6 @@ repos:
     hooks:
       - id: docformatter
         args: ["--black", "--pre-summary-newline", "--pre-summary-space", "--make-summary-multi-line", "--close-quotes-on-newline", "--in-place"]
-        additional_dependencies: ["tomli"]
         # Define here once and then reference using YAML anchor
         exclude: &exclude_dirs ^muse/(extern)/
   - repo: https://github.com/astral-sh/ruff-pre-commit

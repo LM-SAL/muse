@@ -9,12 +9,9 @@ exclude .pre-commit-config.yaml
 exclude .readthedocs.yaml
 exclude .rtd-environment.yaml
 exclude .ruff.toml
-exclude .flake8
 exclude .gitattributes
-exclude .sourcery.yaml
 exclude _typos.toml
 exclude AGENTS.md
-exclude CLAUDE.md
 exclude CODE_OF_CONDUCT.md
 
 # Prune folders

@@ -50,20 +50,8 @@ line_list = open_example_dataset("aia_chianti_line_list_94_Fe_sun_coronal_2021_c
 print(line_list)
 
 ##############################################################################
-# For the lines of every sufficiently abundant element instead:
-#
-# .. code-block:: python
-#
-#     temperature = np.arange(4.5, 8.0, 0.1) * u.dex(u.K)
-#     pressure = [3e15] * u.K / u.cm**3
-#     abundance = "sun_coronal_2021_chianti"
-#     line_list = create_chianti_line_list(
-#         temperature=temperature,
-#         pressure=pressure,
-#         abundance=abundance,
-#         wavelength_range=[84, 106] * u.AA,
-#         minimum_abundance=1e-6,
-#     )
+# For the lines of every element more abundant than 1e-6 instead, make it over
+# 84-106 Å with ``minimum_abundance=1e-6`` in place of ``element_list=["fe"]``.
 
 ##############################################################################
 # A helper makes the AIA 94 Å response to a set of lines.

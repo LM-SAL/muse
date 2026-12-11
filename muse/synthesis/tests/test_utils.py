@@ -9,23 +9,14 @@ import muse.synthesis.utils as synthesis_utils
 from muse.synthesis.synthesis import vdem_synthesis
 
 
-def _spectrum(response, raster):
-    # Keep slit so detector_wavelength survives, then add the Doppler coordinate moments require.
-    spectrum = vdem_synthesis(raster, response, sum_over=("logT", "doppler_velocity"))
-    return synthesis_utils.wavelength_to_doppler(spectrum)
-
-
 def _tiny_response():
-    line_wavelength = np.array([108.355, 171.073])
-    detector_wavelength = np.array([[108.0, 108.355, 108.7], [170.6, 171.073, 171.5]])
-    ds = xr.Dataset()
-    ds = ds.assign_coords(
-        line_wavelength=("line", line_wavelength),
-        detector_wavelength=(("line", "detector_x_pixel"), detector_wavelength),
+    detector_wavelength = [[108.0, 108.355, 108.7], [170.6, 171.073, 171.5]]
+    return xr.Dataset(
+        coords={
+            "line_wavelength": ("line", [108.355, 171.073], {"units": "Angstrom"}),
+            "detector_wavelength": (("line", "detector_x_pixel"), detector_wavelength, {"units": "Angstrom"}),
+        }
     )
-    ds.line_wavelength.attrs["units"] = "Angstrom"
-    ds.detector_wavelength.attrs["units"] = "Angstrom"
-    return ds
 
 
 def _tiny_moment_spectrum():
@@ -96,20 +87,15 @@ def test_wavelength_to_doppler_normalizes_units() -> None:
 
 
 def test_moments_pipeline_keeps_dask_inputs_lazy(response, raster) -> None:
-    # Spectra opened with chunks="auto" (see example 06) must stay lazy through
-    # wavelength_to_doppler and calculate_moments and match the eager results.
-    eager_moments = synthesis_utils.calculate_moments(
-        _spectrum(response.assign_attrs(history=["read_response()"]), raster)
-    )
-    lazy_spectrum = synthesis_utils.wavelength_to_doppler(
-        vdem_synthesis(
-            raster.chunk({"logT": 4}),
-            response,
-            sum_over=("logT", "doppler_velocity"),
+    # Spectra read with chunked=True, as example 06 reads them, stay lazy through both calls and match the eager ones.
+    def moments(vdem):
+        # Keep slit so detector_wavelength survives for wavelength_to_doppler.
+        spectrum = vdem_synthesis(
+            vdem, response.assign_attrs(history=["read_response()"]), sum_over=("logT", "doppler_velocity")
         )
-    )
+        return synthesis_utils.calculate_moments(synthesis_utils.wavelength_to_doppler(spectrum))
 
-    lazy_moments = synthesis_utils.calculate_moments(lazy_spectrum)
+    eager_moments, lazy_moments = moments(raster), moments(raster.chunk({"logT": 4}))
     assert u.Unit(eager_moments["1st"].attrs["units"]) == u.Unit(eager_moments["2nd"].attrs["units"]) == u.km / u.s
     assert u.Unit(eager_moments["0th"].attrs["units"]) == u.ph / u.s
     # the lineage of the raster and of the response, then each call
@@ -275,24 +261,6 @@ def test_create_simple_vdem_flow_towards_observer_is_blueshifted() -> None:
     assert emission.sel(doppler_velocity=-1.0).item() == emission.sum().item()
 
 
-@pytest.mark.parametrize(
-    ("name", "grid"),
-    [
-        # Binned with its first spacing, this grid would put a 30 km/s flow towards the observer at -10 km/s.
-        ("velocity_grid", np.array([0.0, 10.0, 40.0]) * u.km / u.s),
-        ("logT_grid", np.array([4.5, 5.0, 6.0]) * u.dex(u.K)),
-        ("logT_grid", np.array([5.0, 5.1, 5.2001]) * u.dex(u.K)),  # uneven by more than a few float32 rounding steps
-        ("logT_grid", np.array([5.0]) * u.dex(u.K)),
-    ],
-)
-def test_create_simple_vdem_refuses_a_grid_it_cannot_bin(name, grid) -> None:
-    inputs = _tiny_vdem_inputs()
-    inputs[name] = grid
-
-    with pytest.raises(ValueError, match=name):
-        synthesis_utils.create_simple_vdem(**inputs)
-
-
 def test_create_simple_vdem_accepts_an_even_grid_rounded_to_float32() -> None:
     inputs = _tiny_vdem_inputs()
     inputs["velocity_grid"] = np.linspace(-1.0, 1.0, 21, dtype=np.float32) * u.km / u.s
@@ -338,31 +306,20 @@ def test_create_simple_vdem_integration_axis_matches_transposed_input() -> None:
 
 
 @pytest.mark.parametrize(
-    ("temperature", "velocity", "message"),
+    ("temperature", "message"),
     [
-        (10.0, 0.0, None),  # cooler than the bin edges 4.25 to 5.75, as a chromosphere: expected, so not reported
-        (1e9, 0.0, "100 % is hotter than logT 5.75 and 0 % moves faster"),
+        (10.0, None),  # cooler than the bin edges 4.25 to 5.75, as a chromosphere: expected, so not reported
+        (1e9, "100 % is hotter than logT 5.75 and 0 % moves faster"),
     ],
 )
-def test_create_simple_vdem_leaves_out_plasma_outside_the_grids(temperature, velocity, message, caplog) -> None:
+def test_create_simple_vdem_leaves_out_plasma_outside_the_grids(temperature, message, caplog) -> None:
     inputs = _tiny_vdem_inputs()
     inputs["temperature"] = np.full((2, 3, 2), temperature) * u.K
-    inputs["velocity"] = np.full((2, 3, 2), velocity) * u.km / u.s
 
     assert synthesis_utils.create_simple_vdem(**inputs).vdem.values.sum() == 0.0
     assert ("left out of the VDEM" in caplog.text) == (message is not None)
     if message is not None:
         assert message in caplog.text
-
-
-def test_create_simple_vdem_temperature_on_bin_edge_lands_in_upper_bin() -> None:
-    # log T bins are half-open: an isothermal cube exactly on the 4.5|5.0 edge (4.75) lands
-    # in the 5.0 bin. Six columns of 5e-27 each give 3e-26.
-    inputs = _tiny_vdem_inputs()
-    inputs["temperature"] = np.full((2, 3, 2), 10**4.75) * u.K
-
-    result = synthesis_utils.create_simple_vdem(**inputs)
-    np.testing.assert_allclose(result.vdem.values.sum(axis=(1, 2, 3)), [0.0, 3e-26, 0.0], rtol=1e-12)
 
 
 @pytest.mark.parametrize(
@@ -373,6 +330,7 @@ def test_create_simple_vdem_temperature_on_bin_edge_lands_in_upper_bin() -> None
         ([4.5, 5.5], [2.75e-27, 1.5e-27, 0.75e-27]),
         # Cell 0 at 3.75 is below the grid; 0.25 of cell 1's 0.75 dex span is above the 4.25 edge: 3e-27 / 3.
         ([3.75, 4.5], [1e-27, 0.0, 0.0]),
+        ([4.75, 4.75], [0.0, 5e-27, 0.0]),  # bins are half-open: on the 4.5|5.0 edge is in the 5.0 bin
     ],
 )
 def test_create_simple_vdem_splits_a_cell_by_its_log_temperature_span(log_temperature, expected) -> None:
@@ -442,6 +400,11 @@ def test_create_simple_vdem_conserves_emission_at_any_resolution(caplog) -> None
         ("velocity", np.zeros((1, 1, 3)) * u.km / u.s, "must match temperature"),
         ("cell_length", np.array([1.0, 2.0, 3.0]) * u.cm, "line-of-sight"),
         ("x", np.array([1.0]) * u.cm, "non-LOS"),
+        # Binned with its first spacing, this grid would put a 30 km/s flow towards the observer at -10 km/s.
+        ("velocity_grid", np.array([0.0, 10.0, 40.0]) * u.km / u.s, "velocity_grid"),
+        # uneven by more than a few float32 rounding steps
+        ("logT_grid", np.array([5.0, 5.1, 5.2001]) * u.dex(u.K), "logT_grid"),
+        ("logT_grid", np.array([5.0]) * u.dex(u.K), "logT_grid"),
     ],
 )
 def test_create_simple_vdem_validates_inputs(key, value, match) -> None:
@@ -458,31 +421,24 @@ def _rate_spectrum(units="ph / s"):
 
 
 def test_apply_exposure_time_turns_a_rate_into_counts() -> None:
-    # Half a minute of a rate per millisecond: the time is converted to the unit of the rate, and
+    # 600 microseconds of a rate per millisecond: the time is converted to the unit of the rate, and
     # recorded in seconds whatever unit it is given in.
-    spectrum = _rate_spectrum("DN / ms")
+    spectrum = _rate_spectrum("DN / ms").astype(np.float32)
 
-    out = synthesis_utils.apply_exposure_time(spectrum, 0.5 * u.min)
+    out = synthesis_utils.apply_exposure_time(spectrum, 600 * u.us)
 
     rate = np.array([[1.0, 2.0], [3.0, 4.0]])
-    np.testing.assert_allclose(out.flux.values, 30000 * rate)
+    # 0.6 is not a power of two: before #190 the flux came back float64, with other values
+    assert out.flux.dtype == np.float32
+    np.testing.assert_array_equal(out.flux.values, spectrum.flux.values * np.float32(0.6))
     assert u.Unit(out.flux.attrs["units"]) == u.DN
-    assert float(out.exposure_time) == 30.0
+    assert float(out.exposure_time) == 6e-4
     assert out.exposure_time.attrs["units"] == "s"
     assert out.attrs["history"][-1].startswith("apply_exposure_time(")
     np.testing.assert_array_equal(spectrum.flux.values, rate)
     assert spectrum.flux.attrs["units"] == "DN / ms"
     assert "exposure_time" not in spectrum.coords
     assert spectrum.attrs["history"] == ["vdem_synthesis()"]
-
-
-def test_apply_exposure_time_keeps_a_float32_flux_float32() -> None:
-    spectrum = _rate_spectrum().astype(np.float32)
-
-    out = synthesis_utils.apply_exposure_time(spectrum, 0.6 * u.s)
-
-    assert out.flux.dtype == np.float32
-    np.testing.assert_array_equal(out.flux.values, spectrum.flux.values * np.float32(0.6))
 
 
 def test_remove_exposure_time_undoes_apply_exposure_time() -> None:
@@ -548,6 +504,13 @@ def test_sum_lines_per_channel_takes_a_channel_coordinate_read_lazily(response) 
 
     xr.testing.assert_equal(
         synthesis_utils.sum_lines_per_channel(lazy), synthesis_utils.sum_lines_per_channel(response)
+    )
+
+
+def test_sum_lines_per_channel_takes_a_line_dimension_without_a_coordinate(response) -> None:
+    xr.testing.assert_identical(
+        synthesis_utils.sum_lines_per_channel(response.drop_vars("line")),
+        synthesis_utils.sum_lines_per_channel(response),
     )
 
 

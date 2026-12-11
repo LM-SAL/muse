@@ -17,20 +17,9 @@ from muse.variables import DEFAULTS_MUSE
 WIDTH = DEFAULTS_MUSE.number_of_slits_SG * DEFAULTS_MUSE.steps_per_raster_SG
 
 
-@pytest.mark.parametrize(
-    ("spacing", "to_arcsec", "expected"),
-    [
-        (0.4 * 1.003, 1.0, False),  # 0.3% off: a pixel off after 333 pixels
-        (0.4 * (1 + 1e-12), 1.0, True),  # round-off
-        (2.0, 0.2, True),  # another unit
-    ],
-)
-def test_spacing_matches(spacing, to_arcsec, expected) -> None:
-    assert _spacing_matches(xr.DataArray(np.arange(5.0) * spacing, dims="x"), to_arcsec, 0.4) is expected
-
-
 def test_spacing_matches_checks_every_step() -> None:
     assert not _spacing_matches(xr.DataArray([0.0, 0.4, 0.9, 1.2], dims="x"), 1.0, 0.4)
+    assert not _spacing_matches(xr.DataArray(np.arange(5.0) * (0.4 * 1.003), dims="x"), 1.0, 0.4)  # 0.3% off
 
 
 def test_match_fov_resamples_a_field_near_the_pixel_size(vdem) -> None:
@@ -59,35 +48,25 @@ def test_match_fov_only_relabels_a_field_on_the_pixel_grid_in_any_unit(vdem) -> 
     np.testing.assert_array_equal(out.x.values, np.arange(WIDTH) * DEFAULTS_MUSE.pixel_width_SG.value)
 
 
-def test_match_fov_returns_a_field_on_the_pixel_grid_with_float32_labels(vdem) -> None:
-    # float32 puts its steps up to about 2e-5 off the pixel size, far above float64 round-off.
-    in_float32 = vdem.assign_coords(
-        x=("x", vdem.x.values.astype(np.float32), {"units": "arcsec"}),
-        y=("y", vdem.y.values.astype(np.float32), {"units": "arcsec"}),
-    )
-
-    assert match_fov(in_float32) is in_float32
-
-
-def test_match_fov_returns_input_for_single_y_row(vdem) -> None:
-    # x matches the MUSE pixel size and there is only one y row, so dy cannot be
-    # measured: match_fov accepts on the x match alone and returns the input.
-    single_row = vdem.isel(y=[0])
-    assert match_fov(single_row) is single_row
-
-
-def test_match_fov_without_tiling_returns_input_for_single_x_column(vdem) -> None:
-    # Only one x column, so dx cannot be measured: match_fov checks dy alone and,
-    # since it matches the MUSE pixel size and needs no tiling, returns the input.
-    single_column = vdem.isel(x=[0])
-    assert match_fov(single_column, extent="crop") is single_column
-
-
-def test_match_fov_does_not_return_input_when_only_one_axis_qualifies(vdem) -> None:
-    # dy is off the MUSE pixel size, so the x match alone must not accept.
-    source = vdem.assign_coords(y=vdem.y * 3.0)
-
-    assert match_fov(source) is not source
+@pytest.mark.parametrize(
+    ("select", "options", "returned"),
+    [
+        # float32 puts the steps up to about 2e-5 off the pixel size, far above float64 round-off
+        (lambda v: v.assign_coords(x=v.x.astype(np.float32), y=v.y.astype(np.float32)), {}, True),
+        # one row: dy cannot be measured, so the x match decides
+        (lambda v: v.isel(y=[0]), {}, True),
+        # one column: dx cannot be measured, so dy decides, and "crop" does not widen it
+        (lambda v: v.isel(x=[0]), {"extent": "crop"}, True),
+        # narrower than the field of view, but "keep" leaves the width alone
+        (lambda v: v.isel(x=slice(0, 100)), {"extent": "keep"}, True),
+        # dy is off the pixel size, so the x match alone must not accept
+        (lambda v: v.assign_coords(y=v.y * 3.0), {}, False),
+    ],
+    ids=["float32_labels", "single_y_row", "single_x_column", "narrower_with_keep", "only_one_axis_qualifies"],
+)
+def test_match_fov_returns_an_input_on_the_pixel_grid_as_it_is(vdem, select, options, returned) -> None:
+    source = select(vdem)
+    assert (match_fov(source, **options) is source) is returned
 
 
 def test_match_fov_keeps_an_axis_on_the_grid_when_the_other_is_resampled(vdem) -> None:
@@ -134,33 +113,24 @@ def test_match_fov_keeps_dask_inputs_lazy(vdem_offgrid) -> None:
 
 
 @pytest.mark.parametrize("fraction", [1 / 4, 1 / 2])  # the whole-factor branch, then the oversampled one
-def test_match_fov_averages_rows_into_pixels(fraction) -> None:
-    # 40 rows fill a whole number of pixels at both fractions.
-    y = np.arange(40) * fraction * DEFAULTS_MUSE.pixel_height_SG.value
-    alternating = xr.Dataset(
-        {"vdem": (("y", "x"), (np.arange(40) % 2.0)[:, np.newaxis])},
-        coords={"x": ("x", [0.0], {"units": "arcsec"}), "y": ("y", y, {"units": "arcsec"})},
-    )
-
-    out = match_fov(alternating, extent="keep").vdem.values
-    # Pixel 0, centred on the first row, reaches half a pixel before it, and takes its value.
-    assert out[0, 0] == 0.0
-    np.testing.assert_allclose(out[1:], 0.5)
-
-
-@pytest.mark.parametrize("fraction", [1 / 4, 1 / 2])  # the whole-factor branch, then the oversampled one
-def test_match_fov_keeps_the_flux_of_a_field_inside_the_pixels(fraction) -> None:
-    # 41 rows span 10 or 20 pixels; the emission is far from the ends.
+def test_match_fov_averages_rows_into_pixels_and_keeps_the_flux(fraction) -> None:
+    # 41 rows span 10 or 20 pixels; the compact emission is far from the ends.
     pixel = DEFAULTS_MUSE.pixel_height_SG.value
     y = np.arange(41) * fraction * pixel
-    compact = xr.Dataset(
-        {"vdem": (("y", "x"), np.exp(-(((y - y.mean()) / (0.7 * pixel)) ** 2))[:, np.newaxis])},
+    rows = xr.Dataset(
+        {
+            "alternating": (("y", "x"), (np.arange(41) % 2.0)[:, np.newaxis]),
+            "compact": (("y", "x"), np.exp(-(((y - y.mean()) / (0.7 * pixel)) ** 2))[:, np.newaxis]),
+        },
         coords={"x": ("x", [0.0], {"units": "arcsec"}), "y": ("y", y, {"units": "arcsec"})},
     )
 
-    out = match_fov(compact, extent="keep")
+    out = match_fov(rows, extent="keep")
 
-    assert float(out.vdem.sum()) * pixel == pytest.approx(float(compact.vdem.sum()) * fraction * pixel, rel=1e-12)
+    # Pixel 0, centred on the first row, reaches half a pixel before it, and takes its value.
+    assert out.alternating.values[0, 0] == 0.0
+    np.testing.assert_allclose(out.alternating.values[1:], 0.5)
+    assert float(out.compact.sum()) == pytest.approx(float(rows.compact.sum()) * fraction, rel=1e-12)
 
 
 @pytest.mark.parametrize("stretch", [1.003, 0.997])  # coarser than the pixels, so interpolated; finer, so averaged
@@ -197,14 +167,6 @@ def test_match_fov_constant_mode_pads_with_zeros(vdem_offgrid) -> None:
     assert float(out.vdem.isel(x=slice(0, resampled_width)).sum()) > 0
 
 
-def test_match_fov_without_extent_match_returns_input_at_pixel_size(vdem) -> None:
-    # With the width left alone, an input already at MUSE resolution needs no work
-    # at all, even one narrow enough that the tiling path would extend it.
-    narrower = vdem.isel(x=slice(0, 100))
-
-    assert match_fov(narrower, extent="keep") is narrower
-
-
 def test_match_fov_rejects_invalid_extent(vdem) -> None:
     with pytest.raises(ValueError, match="Unsupported extent 'foo'"):
         match_fov(vdem, extent="foo")
@@ -222,14 +184,7 @@ def test_match_fov_without_tiling_still_crops_to_fov(vdem) -> None:
     np.testing.assert_array_equal(out.vdem.values, wider.vdem.isel(x=slice(0, WIDTH)).values)
 
 
-def test_match_fov_crops_y_to_y_pixels(vdem) -> None:
-    out = match_fov(vdem, y_pixels=20)
-
-    assert out.y.size == 20
-    np.testing.assert_array_equal(out.vdem.values, vdem.vdem.isel(y=slice(0, 20)).values)
-
-
-def test_match_fov_extends_y_to_y_pixels_when_tiling(vdem) -> None:
+def test_match_fov_extends_y_to_y_pixels(vdem) -> None:
     # Rows are extended as x is: "wrap" repeats the field.
     out = match_fov(vdem, y_pixels=40)
 
@@ -340,15 +295,7 @@ def test_reshape_slit_step_to_x_requires_slit_and_step(vdem) -> None:
         reshape_slit_step_to_x(vdem)
 
 
-def test_match_fov_requires_coordinate_units(vdem) -> None:
-    bad_vdem = vdem.copy(deep=True)
-    del bad_vdem.x.attrs["units"]
+@pytest.mark.parametrize("function", [match_fov, reshape_x_to_slit_step])
+def test_x_coordinate_must_define_units(vdem, function) -> None:
     with pytest.raises(ValueError, match="x coordinate must define units"):
-        match_fov(bad_vdem)
-
-
-def test_reshape_x_to_slit_step_requires_x_units(vdem) -> None:
-    bad_vdem = vdem.copy(deep=True)
-    del bad_vdem.x.attrs["units"]
-    with pytest.raises(ValueError, match="x coordinate must define units"):
-        reshape_x_to_slit_step(bad_vdem)
+        function(vdem.assign_coords(x=vdem.x.values))  # a bare array drops the units

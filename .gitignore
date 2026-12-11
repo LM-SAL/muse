@@ -248,7 +248,6 @@ examples/**/*.csv
 figure_test_images*
 tags
 baseline
-!docs/_static/muse_logo.png
 *.log
 *.nc
 *.npy

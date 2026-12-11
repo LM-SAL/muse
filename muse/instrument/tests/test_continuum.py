@@ -12,17 +12,13 @@ import astropy.units as u
 from muse.instrument.atomic import continuum as continuum_module
 from muse.instrument.atomic.continuum import create_chianti_continuum, create_fiasco_continuum
 from muse.instrument.response.spectral import create_continuum_response, create_log_wavelength_edges
-from muse.tests.helpers import fake_effective_area
+from muse.tests.helpers import bin_width, fake_effective_area
 from muse.version import version
 
 NORMALIZATION = 1e-27
 TEMPERATURE = 10 ** np.array([5.5, 6.0, 6.5]) * u.K
 PRESSURE = [3e14, 3e15] * u.K / u.cm**3
 GRID = np.linspace(170.0, 172.0, 21) * u.AA
-
-
-def _bin_width(response):
-    return response.wavelength_bounds.isel(bound=1) - response.wavelength_bounds.isel(bound=0)
 
 
 def _stepped_effective_area():
@@ -60,7 +56,7 @@ def test_continuum_response_total_matches_the_fine_integral():
     out = create_continuum_response(_continuum_cube(), edges, effective_area=area)
     assert out.spectral_response.attrs["effective_area_at"] == "bin average"
     assert out.spectral_response.attrs["bin_method"] == "average"
-    total = (out.spectral_response * _bin_width(out)).sum("wavelength_bin")
+    total = (out.spectral_response * bin_width(out)).sum("wavelength_bin")
     # new data: not dated as the continuum it is made from
     dated = _continuum_cube().assign_attrs(date_created="2026-01-01T00:00:00Z", muse_version="0.1")
     made = create_continuum_response(dated, edges, effective_area=area).attrs
@@ -85,7 +81,7 @@ def test_continuum_response_doppler_shift():
     xr.testing.assert_allclose(
         out.spectral_response.sel(doppler_velocity=0.0, drop=True), still.spectral_response, rtol=1e-12
     )
-    total = (out.spectral_response * _bin_width(out)).sum("wavelength_bin")
+    total = (out.spectral_response * bin_width(out)).sum("wavelength_bin")
     # to first order in v / c: the slope of the continuum, and the stretch of the spectrum itself
     expected = -200.0 / const.c.to_value(u.km / u.s) * (171.0 * 0.2 / (1.0 + 0.2 * 6.0) + 1.0)
     ratio = (total.sel(doppler_velocity=200.0) / total.sel(doppler_velocity=0.0) - 1.0).values
@@ -180,7 +176,7 @@ def test_a_doppler_shift_conserves_the_continuum():
         doppler_velocity=velocities,
     )
 
-    total = (out.spectral_response * _bin_width(out)).sum("wavelength_bin").values.ravel()
+    total = (out.spectral_response * bin_width(out)).sum("wavelength_bin").values.ravel()
     np.testing.assert_allclose(total, 6.0, rtol=1e-12)
 
 
@@ -190,6 +186,14 @@ def test_continuum_response_rejects_bad_inputs():
         create_continuum_response(_continuum_cube(), np.array([170.0, 171.0]) * u.AA, effective_area=None)
     with pytest.raises(ValueError, match="spectral_response"):
         create_continuum_response(xr.Dataset(), np.array([170.0, 171.0]) * u.AA, effective_area=area)
+    for velocity, match in [(np.nan, "finite"), (np.inf, "finite"), ([[0.0]], "one-dimensional")]:
+        with pytest.raises(ValueError, match=f"doppler_velocity must .*{match}"):
+            create_continuum_response(
+                _continuum_cube(),
+                np.array([170.0, 171.0]) * u.AA,
+                effective_area=area,
+                doppler_velocity=velocity * u.km / u.s,
+            )
 
 
 def _fake_intensity(temperatures, wavelengths, scale):

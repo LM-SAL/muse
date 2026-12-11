@@ -65,12 +65,7 @@ print(vdem_raster)
 # This works for any response (MUSE, EIS, EUVST, etc) and any VDEM, or DEM for a
 # broadband filter such as SDO/AIA, at any resolution, with x or with slit and step.
 
-spectrum = vdem_synthesis(
-    vdem_raster,
-    response,
-    backend="numpy",
-    sum_over=("logT", "doppler_velocity"),
-)
+spectrum = vdem_synthesis(vdem_raster, response, sum_over=("logT", "doppler_velocity"))
 
 # One line and slit per chunk lets the next tutorial read a single spectrogram.
 output = save_example_dataset(spectrum.chunk({"line": 1, "slit": 1}), "muse_synthetic_spectra.zarr.zip")

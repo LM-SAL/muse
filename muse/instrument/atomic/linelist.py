@@ -109,7 +109,14 @@ def create_chianti_line_list(
     # ChiantiPy cannot descale collision strengths for 1-element arrays; hand it scalars.
     chianti_temperature = temperature_flat.item() if temperature_flat.size == 1 else temperature_flat
     chianti_density = density_flat.item() if density_flat.size == 1 else density_flat
-    bunch = ch.bunch(chianti_temperature, chianti_density, wavelength_range, **chianti_kwargs)
+    try:
+        bunch = ch.bunch(chianti_temperature, chianti_density, wavelength_range, **chianti_kwargs)
+    except AttributeError as error:
+        # ChiantiPy sets no Intensity when no selected ion has lines, then fails writing to it.
+        if error.name != "Intensity":
+            raise
+        msg = "CHIANTI returned no lines; check wavelength_range and the species selection"
+        raise ValueError(msg) from error
     abundance = Path(bunch.AbundanceName).stem
 
     line_list = _chianti_bunch_to_dataset(

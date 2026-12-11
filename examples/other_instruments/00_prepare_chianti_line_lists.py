@@ -12,8 +12,6 @@ for the response examples in this section, with ChiantiPy :cite:p:`barnes_2017`.
     and a local CHIANTI database in ``XUVTOP``.
 """
 
-import os
-
 import numpy as np
 
 import astropy.units as u
@@ -23,10 +21,6 @@ from muse.instrument import create_chianti_line_list
 
 ##############################################################################
 # The abundance, temperatures and pressure of the line lists.
-
-if not os.environ.get("XUVTOP"):
-    msg = "XUVTOP is not set. Run `export XUVTOP=/path/to/CHIANTI_11.0.2_database` first."
-    raise OSError(msg)
 
 abundance = "sun_coronal_2021_chianti"
 temperature = np.arange(4.5, 8.0, 0.1) * u.dex(u.K)

@@ -1,8 +1,6 @@
 from pathlib import Path
-from functools import wraps
 
 import matplotlib as mpl
-import matplotlib.pyplot as plt
 import numpy as np
 import pytest
 import xarray as xr
@@ -14,20 +12,6 @@ import astropy.units as u
 from muse.instrument.atomic.backends import _broadcast_plasma_grid, _validate_plasma_inputs
 from muse.instrument.atomic.continuum import _continuum_dataset
 from muse.variables import DEFAULTS_MUSE
-
-__all__ = [
-    "fake_continuum",
-    "fake_density_response",
-    "fake_effective_area",
-    "fake_line_list",
-    "fake_loop_regions",
-    "fake_loop_response",
-    "fake_loop_vdem",
-    "fake_response",
-    "fake_response_file_contents",
-    "fake_vdem",
-    "fake_vdem_offgrid",
-]
 
 
 def fake_line_list(n_lines=2, wavelength=None, logT=None):
@@ -93,11 +77,8 @@ def fake_effective_area(
     )
 
 
-def _clean_version(version: str) -> str:
-    """
-    Collapse dev/rc versions to "dev", otherwise strip the dots.
-    """
-    return "dev" if ("dev" in version or "rc" in version) else version.replace(".", "")
+def bin_width(response):
+    return response.wavelength_bounds.isel(bound=1) - response.wavelength_bounds.isel(bound=0)
 
 
 def get_hash_library_name():
@@ -105,8 +86,8 @@ def get_hash_library_name():
     Generate the hash library name for this env.
     """
     ft2_version = mpl.ft2font.__freetype_version__.replace(".", "")
-    mpl_version = _clean_version(mpl.__version__)
-    astropy_version = _clean_version(astropy.__version__)
+    mpl_version = mpl.__version__.replace(".", "")
+    astropy_version = astropy.__version__.replace(".", "")
     return f"figure_hashes_mpl_{mpl_version}_ft_{ft2_version}_astropy_{astropy_version}.json"
 
 
@@ -117,38 +98,26 @@ TESTED_STYLE = {"color": "tab:blue", "marker": "o", "markersize": 4, "linestyle"
 
 def figure_test(test_function):
     """
-    A decorator for a test that verifies the hash of the returned figure, or else of the
-    current one, stored in the library under the full name of the test.
+    A decorator for a test that verifies the hash of the returned figure, stored in the
+    library under the full name of the test.
 
     The test is marked ``mpl_image_compare``; pytest.ini puts the images in
     ``figure_test_images``.
     """
-    hash_library_name = get_hash_library_name()
-    hash_library_file = Path(__file__).parent / hash_library_name
-
-    @pytest.mark.mpl_image_compare(
-        hash_library=hash_library_file, savefig_kwargs={"metadata": {"Software": None}}, style="default"
-    )
-    @wraps(test_function)
-    def test_wrapper(*args, **kwargs):
-        figure = test_function(*args, **kwargs)
-        if figure is None:
-            figure = plt.gcf()
-        return figure
-
-    return test_wrapper
+    return pytest.mark.mpl_image_compare(
+        hash_library=Path(__file__).parent / get_hash_library_name(),
+        savefig_kwargs={"metadata": {"Software": None}},
+        style="default",
+    )(test_function)
 
 
 N_SLITS = 35
 N_STEPS = 11
-N_X = N_STEPS * N_SLITS
 N_Y = 32
 N_PIXELS = 32
 LOGT_AXIS = np.asarray([4.4, 4.9, 5.4, 5.9, 6.4, 6.9, 7.4])
 DOPPLER_VELOCITY_AXIS = np.arange(-400.0, 401.0, 100.0)
-N_LOGT = np.size(LOGT_AXIS)
-N_DOPPLER_VELOCITY = np.size(DOPPLER_VELOCITY_AXIS)
-X_AXIS = np.arange(N_X) * DEFAULTS_MUSE.pixel_width_SG.value
+X_AXIS = np.arange(N_STEPS * N_SLITS) * DEFAULTS_MUSE.pixel_width_SG.value
 Y_AXIS = np.arange(N_Y) * DEFAULTS_MUSE.pixel_height_SG.value
 LINE_NAMES = np.asarray(
     [
@@ -168,9 +137,7 @@ LINE_CHANNELS = np.asarray([108, 108, 108, 171, 171, 284, 284])
 LINE_WAVELENGTHS = np.asarray([108.355, 108.117, 108.355, 171.073, 171.073, 284.163, 284.163])
 SLIT_INDICES = np.arange(0, N_SLITS, 1)
 # The real response functions have 1024 detector pixels. The fixture samples 32
-# of them for speed, so line peaks land on the nearest sampled pixel. At slit=17
-# and doppler_velocity=0 km/s, sampled peak offsets are about -0.021 A (Fe XIX/108 rem.),
-# +0.217 A (Fe XXI), +0.204 A (Fe IX/171 rem.), and +0.161 A (Fe XV/284 rem.).
+# of them for speed, so line peaks land on the nearest sampled pixel.
 DETECTOR_X_PIXEL = np.linspace(0, 1023, N_PIXELS, dtype=int)
 INITIAL_WAVELENGTH_SG = {108: 107.68034, 171: 170.62314, 284: 283.01608}
 SPECTRAL_DISPERSION_SG = {108: 0.014714709071675623, 171: 0.014714709071675623, 284: 0.029429418143351246}
@@ -181,12 +148,11 @@ RESPONSE_AMPLITUDE = np.asarray([1.0, 0.85, 0.08, 0.65, 0.06, 0.75, 0.07])
 RESPONSE_SPECTRAL_WIDTH = np.asarray([0.35, 0.35, 0.8, 0.35, 0.8, 0.55, 1.1])
 
 
-def detector_wavelength_of_line(line_index):
-    line_channel = int(LINE_CHANNELS[line_index])
+def _detector_wavelength(channel, pixel, slit):
     return (
-        INITIAL_WAVELENGTH_SG[line_channel]
-        + SPECTRAL_DISPERSION_SG[line_channel] * DETECTOR_X_PIXEL[np.newaxis, :]
-        - SPECTRAL_SLIT_OFFSET_SG[line_channel] * SLIT_INDICES[:, np.newaxis]
+        INITIAL_WAVELENGTH_SG[channel]
+        + SPECTRAL_DISPERSION_SG[channel] * pixel
+        - SPECTRAL_SLIT_OFFSET_SG[channel] * slit[:, None]
     )
 
 
@@ -232,24 +198,11 @@ def fake_vdem():
     return ds
 
 
-def fake_vdem_offgrid():
-    """
-    `fake_vdem` with the spatial grid stretched so the x/y spacing no longer matches the
-    MUSE pixel size.
-
-    This forces `match_fov` down its resample/tile path instead of the early return for
-    MUSE-sized pixels.
-    """
-    ds = fake_vdem()
-    ds = ds.assign_coords(x=ds.x.values * 2.0, y=ds.y.values * 2.0)
-    ds.x.attrs["units"] = "arcsec"
-    ds.y.attrs["units"] = "arcsec"
-    return ds
-
-
 def fake_response():
-    detector_response = np.zeros((N_LINES, N_DOPPLER_VELOCITY, N_LOGT, N_SLITS, N_PIXELS))
-    detector_wavelength = np.asarray([detector_wavelength_of_line(line_index) for line_index in range(N_LINES)])
+    detector_response = np.zeros((N_LINES, np.size(DOPPLER_VELOCITY_AXIS), np.size(LOGT_AXIS), N_SLITS, N_PIXELS))
+    detector_wavelength = np.asarray(
+        [_detector_wavelength(channel, DETECTOR_X_PIXEL, SLIT_INDICES) for channel in LINE_CHANNELS]
+    )
     speed_of_light_kms = 299792.458
     slit_throughput = 1.0 + 0.08 * np.cos(np.pi * SLIT_INDICES / N_SLITS)
 
@@ -367,11 +320,7 @@ def fake_loop_response():
     detector_wavelength, detector_response = [], []
     for line in LOOP_LINES:
         channel, line_wavelength = LINE_CHANNELS[line], LINE_WAVELENGTHS[line]
-        wavelength = (
-            INITIAL_WAVELENGTH_SG[channel]
-            + SPECTRAL_DISPERSION_SG[channel] * pixel
-            - SPECTRAL_SLIT_OFFSET_SG[channel] * slit[:, None]
-        )
+        wavelength = _detector_wavelength(channel, pixel, slit)
         sigma = DEFAULTS_MUSE.instrumental_fwhm_SG.sel(channel=channel).item().to_value(u.AA) / np.sqrt(8 * np.log(2))
         shifted = line_wavelength * (1 + velocity / astropy.constants.c.to_value(u.km / u.s))
         detector_wavelength.append(wavelength)

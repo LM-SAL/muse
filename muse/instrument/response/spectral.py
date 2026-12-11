@@ -574,7 +574,7 @@ def create_continuum_response(
         # Sample every bend in the area curve and its drop to zero just outside either end.
         fixed.extend([area.wavelength.values, np.nextafter(ends, [-np.inf, np.inf])])
     rest_continuum = continuum.spectral_response.assign_coords(wavelength_bin=continuum_grid)
-    velocities = [0.0] if doppler_velocity is None else np.atleast_1d(doppler_velocity.to_value(u.km / u.s))
+    velocities = [0.0] if doppler_velocity is None else _velocity_axis(doppler_velocity, "doppler_velocity").values
     pieces = []
     for velocity in velocities:
         stretch = 1 + float(velocity) / const.c.to_value(u.km / u.s)

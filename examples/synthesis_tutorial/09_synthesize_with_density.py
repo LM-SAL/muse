@@ -98,10 +98,9 @@ for variant, response in responses.items():
 # Now we can synthesize the line two ways: with the fixed-pressure response, and
 # with the density response at the emission-measure-weighted density.
 
-sum_over = ("logT", "doppler_velocity")
 fixed_pressure, with_density = dask.compute(
-    vdem_synthesis(vdem, responses["pressure"], sum_over=sum_over).flux.squeeze(drop=True),
-    vdem_synthesis(vdem, responses["density"], density=vdem.density, sum_over=sum_over).flux.squeeze(drop=True),
+    vdem_synthesis(vdem, responses["pressure"]).flux.squeeze(drop=True),
+    vdem_synthesis(vdem, responses["density"], density=vdem.density).flux.squeeze(drop=True),
 )
 
 fig, ax = plt.subplots(figsize=(7.5, 3.9), layout="constrained")
@@ -112,12 +111,7 @@ with_density.plot(
     norm=colors.LogNorm(vmin=with_density.quantile(0.5).item(), vmax=with_density.max().item()),
     cmap="inferno",
 )
-ax.set(
-    xlabel="x [Mm]",
-    ylabel="y [Mm]",
-    title="Fe IX 171.073 at the emission-measure-weighted density",
-    aspect="equal",
-)
+ax.set(title="Fe IX 171.073 at the emission-measure-weighted density", aspect="equal")
 
 ##############################################################################
 # Finally, we will compare the image at the emission-measure-weighted density
@@ -137,7 +131,7 @@ ratio.plot(
     vmax=1.3,
     cbar_kwargs={"label": "emission-measure-weighted density\n/ fixed pressure", "extend": "both"},
 )
-ax.set(xlabel="x [Mm]", ylabel="y [Mm]", title="Fe IX 171.073 flux ratio", aspect="equal")
+ax.set(title="Fe IX 171.073 flux ratio", aspect="equal")
 
 plt.show()
 

@@ -8,7 +8,7 @@ from astropy.stats import gaussian_sigma_to_fwhm
 
 from muse.instrument import create_effective_area
 from muse.instrument.response.spectral import create_log_wavelength_edges, create_spectral_response
-from muse.tests.helpers import fake_effective_area, fake_line_list
+from muse.tests.helpers import bin_width, fake_effective_area, fake_line_list
 
 RESPONSE_NORMALIZATION = 1e-27
 DEFAULT_WAVELENGTH_GRID = np.arange(170.0, 172.002, 0.002) * u.AA
@@ -20,8 +20,7 @@ def _build_spectral_response(line_list, wavelength_grid=DEFAULT_WAVELENGTH_GRID,
     The builder on the default grid, with every line as a main line unless the test
     names them.
     """
-    names = line_list.full_name.values if isinstance(line_list, xr.Dataset) else ()
-    kwargs.setdefault("main_lines", [str(name) for name in names])
+    kwargs.setdefault("main_lines", [str(name) for name in line_list.full_name.values])
     return create_spectral_response(line_list, wavelength_grid, **kwargs)
 
 
@@ -223,18 +222,27 @@ def test_line_list_is_validated(line_list, match):
 
 
 @pytest.mark.parametrize(
-    ("name", "value"),
+    ("options", "error", "match"),
     [
-        ("instrumental_fwhm", [0.01, 0.02] * u.AA),
-        ("instrumental_fwhm", -0.01 * u.AA),
-        ("instrumental_fwhm", np.nan * u.AA),
-        ("doppler_velocity", np.array([0.0, np.nan]) * u.km / u.s),
-        ("nonthermal_velocity", np.array([-1.0, 0.0]) * u.km / u.s),
+        ({"instrumental_fwhm": [0.01, 0.02] * u.AA}, ValueError, "instrumental_fwhm"),
+        ({"instrumental_fwhm": -0.01 * u.AA}, ValueError, "instrumental_fwhm"),
+        ({"instrumental_fwhm": np.nan * u.AA}, ValueError, "instrumental_fwhm"),
+        ({"doppler_velocity": np.array([0.0, np.nan]) * u.km / u.s}, ValueError, "doppler_velocity"),
+        ({"nonthermal_velocity": np.array([-1.0, 0.0]) * u.km / u.s}, ValueError, "nonthermal_velocity"),
+        ({"main_lines": None}, ValueError, "include_contaminants=True"),
+        ({"main_lines": "not-a-sequence"}, TypeError, "sequence"),
+        ({"main_lines": ["Fake Fe 0 170.600", "Fake Fe 0 170.600"]}, ValueError, "unique"),
+        ({"main_lines": ["missing"]}, ValueError, "not found"),
+        ({"bin_method": "spline"}, ValueError, "bin_method"),
+        ({"wavelength_edges": [170.0, 171.0, 170.5] * u.AA, "wavelength_grid": None}, ValueError, "increasing"),
+        ({"wavelength_edges": [170.0, 171.0] * u.AA}, ValueError, "exactly one"),
+        ({"wavelength_grid": None}, ValueError, "exactly one"),
+        ({"wavelength_grid": 170.0 * u.AA}, ValueError, "wavelength_grid"),
     ],
 )
-def test_numeric_controls_are_validated(name, value):
-    with pytest.raises(ValueError, match=name):
-        _build_spectral_response(fake_line_list(1), **{name: value})
+def test_options_are_validated(options, error, match):
+    with pytest.raises(error, match=match):
+        _build_spectral_response(fake_line_list(2), **options)
 
 
 def test_effective_area_is_zero_outside_coverage():
@@ -310,33 +318,8 @@ def test_a_float32_line_list_gives_a_float32_response():
     assert response.line_wavelength.dtype == np.float64
 
 
-def test_no_main_lines_require_contaminant_opt_in():
-    with pytest.raises(ValueError, match="include_contaminants=True"):
-        create_spectral_response(fake_line_list(2), DEFAULT_WAVELENGTH_GRID, main_lines=None)
-
-
-@pytest.mark.parametrize(
-    ("main_lines", "error", "match"),
-    [
-        ("not-a-sequence", TypeError, "sequence"),
-        (["Fake Fe 0 170.600", "Fake Fe 0 170.600"], ValueError, "unique"),
-        (["missing"], ValueError, "not found"),
-    ],
-)
-def test_main_lines_validation(main_lines, error, match):
-    with pytest.raises(error, match=match):
-        _build_spectral_response(
-            fake_line_list(2),
-            main_lines=main_lines,
-        )
-
-
-def _bin_width(response):
-    return response.wavelength_bounds.isel(bound=1) - response.wavelength_bounds.isel(bound=0)
-
-
 def _total(response):
-    return (response.spectral_response * _bin_width(response)).sum("wavelength_bin")
+    return (response.spectral_response * bin_width(response)).sum("wavelength_bin")
 
 
 def _integral_ratio(response, line_list, index=0):
@@ -382,7 +365,7 @@ def test_wavelength_edges_define_the_bins():
     )
     assert response.sizes["wavelength_bin"] == edges.size - 1
     np.testing.assert_allclose(response.wavelength_grid.values, 0.5 * (edges[1:] + edges[:-1]).value)
-    np.testing.assert_allclose(_bin_width(response).values, np.diff(edges.value))
+    np.testing.assert_allclose(bin_width(response).values, np.diff(edges.value))
     assert response.wavelength_grid.attrs["bounds"] == "wavelength_bounds"
     assert response.wavelength_bounds.attrs["units"] == "Angstrom"
     # a line far narrower than its bin is conserved exactly
@@ -393,30 +376,9 @@ def test_grid_bounds_are_halfway_between_samples():
     line_list = fake_line_list(1)
     grid = np.arange(170.0, 172.0, 0.2) * u.AA
     response = create_spectral_response(line_list, grid, main_lines=[line_list.full_name[0].item()])
-    np.testing.assert_allclose(_bin_width(response).values, 0.2)
+    np.testing.assert_allclose(bin_width(response).values, 0.2)
     np.testing.assert_allclose(response.wavelength_bounds.mean("bound").values, grid.value)
     assert response.wavelength_bounds.dims == ("wavelength_bin", "bound")
-
-
-@pytest.mark.parametrize(
-    ("kwargs", "match"),
-    [
-        ({"bin_method": "spline"}, "bin_method"),
-        ({"wavelength_edges": np.array([170.0, 171.0, 170.5]) * u.AA, "wavelength_grid": None}, "increasing"),
-        ({"wavelength_edges": np.array([170.0, 171.0]) * u.AA}, "exactly one"),
-        ({"wavelength_grid": None}, "exactly one"),
-        ({"wavelength_grid": 170.0 * u.AA}, "wavelength_grid"),
-    ],
-)
-def test_rejects_bad_bins(kwargs, match):
-    line_list = fake_line_list(1)
-    arguments = {
-        "wavelength_grid": DEFAULT_WAVELENGTH_GRID,
-        "main_lines": [line_list.full_name[0].item()],
-        **kwargs,
-    }
-    with pytest.raises(ValueError, match=match):
-        create_spectral_response(line_list, **arguments)
 
 
 def test_methods_agree_on_the_fine_grid():
