@@ -22,10 +22,6 @@ def _pressure(values):
     return values * u.K / u.cm**3
 
 
-def _density(values):
-    return values * u.cm**-3
-
-
 def fake_line_list_backend(temperature, *, density=None, pressure=None, **_kwargs):
     """
     Three lines on the requested grids, the same at every plasma point.
@@ -66,7 +62,7 @@ def continuum_calls(monkeypatch):
 @pytest.mark.usefixtures("line_list_calls", "continuum_calls")
 def test_the_file_names_say_what_the_files_hold(tmp_path):
     # The ends are not rounded: 25.4-900 must not find the list of 25-900.
-    load_or_create_line_list(tmp_path, **{**LINE_LIST, "wavelength_range": [25.4, 900] * u.AA}, density=_density([1e9]))
+    load_or_create_line_list(tmp_path, **{**LINE_LIST, "wavelength_range": [25.4, 900] * u.AA}, density=[1e9] / u.cm**3)
     load_or_create_continuum(tmp_path, **CONTINUUM, pressure=_pressure([3e15]))
 
     assert sorted(path.name for path in tmp_path.iterdir()) == [
@@ -110,10 +106,16 @@ def test_a_cache_directory_that_cannot_be_written_fails_before_the_creation(tmp_
 
 def test_a_cache_serves_the_plasma_points_it_holds(tmp_path, continuum_calls):
     load_or_create_continuum(tmp_path, **CONTINUUM, pressure=_pressure([5e15, 3e15, 7e15]))
+    # In SI each is a bit off the stored value: the requested bits come back, or line list and continuum misalign.
+    in_si = [7e21, 5e21] * u.K / u.m**3
+    requested = in_si.to_value(u.K / u.cm**3).tolist()
+    assert requested != [7e15, 5e15]
 
-    actual = load_or_create_continuum(tmp_path, **CONTINUUM, pressure=_pressure([7e15, 5e15]))
+    actual = load_or_create_continuum(tmp_path, **CONTINUUM, pressure=in_si)
 
     assert len(continuum_calls) == 1
+    assert actual.pressure.values.tolist() == requested
+    assert actual.pressure.attrs["units"] == "K / cm3"
     # the two-photon part of the synthetic continuum is 1e-40 times the plasma value, over 1e-27
     two_photon = actual.spectral_response.sel(line="two-photon").transpose("pressure", "logT", "wavelength_bin").values
     np.testing.assert_allclose(
@@ -125,7 +127,7 @@ MINIMUM_ABUNDANCE = (
     {"minimum_abundance": 1e-2},
     f"minimum abundance {_MINIMUM_ABUNDANCE}, not the requested 0.01",
 )
-# The checks are shared: of the continuum, only what its own call passes on, the minimum abundance.
+# The checks are shared: of the continuum, only what its own call passes on, the minimum abundance and its grid.
 MISMATCHES = {
     "line-list-nearby-pressure": ("line list", {"pressure": _pressure([3.0001e15])}, "holds the pressure values"),
     "line-list-temperatures": (
@@ -135,6 +137,12 @@ MISMATCHES = {
     ),
     "line-list-minimum-abundance": ("line list", *MINIMUM_ABUNDANCE),
     "continuum-minimum-abundance": ("continuum", *MINIMUM_ABUNDANCE),
+    # the same ends and the same number of wavelengths, so the same name
+    "continuum-wavelengths": (
+        "continuum",
+        {"wavelength_grid": [170.0, 171.001, 172.0] * u.AA},
+        "is on other wavelengths than requested",
+    ),
 }
 
 
@@ -161,34 +169,6 @@ def test_a_cache_that_does_not_hold_the_request_is_refused_and_kept(
     assert len(calls) == 1
     assert [found.name for found in tmp_path.iterdir()] == [path.name]
     assert path.read_bytes() == written
-
-
-def test_two_grids_with_one_file_name_do_not_share_a_continuum(tmp_path, continuum_calls):
-    kwargs = {**CONTINUUM, "pressure": _pressure([3e15])}
-    load_or_create_continuum(tmp_path, **kwargs)
-
-    # the same ends and the same number of wavelengths, so the same name
-    with pytest.raises(ValueError, match="is on other wavelengths than requested"):
-        load_or_create_continuum(tmp_path, **{**kwargs, "wavelength_grid": [170.0, 171.001, 172.0] * u.AA})
-
-    assert len(continuum_calls) == 1
-
-
-def test_the_requested_values_come_back_bit_for_bit(tmp_path, continuum_calls):
-    """
-    A pressure given in SI is one bit away from the one in the file; a line list and a
-    continuum that each kept their own number would not align.
-    """
-    load_or_create_continuum(tmp_path, **CONTINUUM, pressure=_pressure([1e15]))
-    in_si = [1e21] * u.K / u.m**3
-    requested = in_si.to_value(u.K / u.cm**3).tolist()
-    assert requested != [1e15]
-
-    continuum = load_or_create_continuum(tmp_path, **CONTINUUM, pressure=in_si)
-
-    assert continuum.pressure.values.tolist() == requested
-    assert continuum.pressure.attrs["units"] == "K / cm3"
-    assert len(continuum_calls) == 1
 
 
 @pytest.mark.usefixtures("line_list_calls")

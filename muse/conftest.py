@@ -1,6 +1,6 @@
 import pytest
 
-from muse.tests.helpers import fake_response, fake_vdem, fake_vdem_offgrid
+from muse.tests.helpers import fake_response, fake_vdem
 from muse.transforms.transforms import reshape_x_to_slit_step
 
 
@@ -21,5 +21,8 @@ def vdem():
 
 
 @pytest.fixture(scope="session")
-def vdem_offgrid():
-    return fake_vdem_offgrid()
+def vdem_offgrid(vdem):
+    # Twice the MUSE pixel size, so match_fov must resample.
+    return vdem.assign_coords(
+        x=("x", vdem.x.values * 2.0, {"units": "arcsec"}), y=("y", vdem.y.values * 2.0, {"units": "arcsec"})
+    )

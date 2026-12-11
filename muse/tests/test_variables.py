@@ -42,14 +42,10 @@ def test_instrument_defaults_pickle_round_trip():
     assert loaded == DEFAULTS_MUSE
 
 
-def test_instrument_int_fields_accept_numpy_scalars():
+def test_instrument_int_fields_take_integers_alone():
     defaults = InstrumentDefaults(number_of_slits_SG=np.int64(35))
-
     assert defaults.number_of_slits_SG == 35
     assert isinstance(defaults.number_of_slits_SG, int)
-
-
-def test_instrument_int_fields_reject_floats_and_bools():
     with pytest.raises(TypeError, match="number_of_slits_SG must be an integer"):
         InstrumentDefaults(number_of_slits_SG=35.0)
     with pytest.raises(TypeError, match="number_of_slits_SG must be an integer"):

@@ -92,18 +92,20 @@ def test_options_of_how_the_code_ran_stay_out_of_the_attributes() -> None:
     assert _calls(ds) == ["demo(ds=<Dataset>, gain=2.0, workers=4)"]
 
 
-def test_a_reader_adds_its_entry_but_keeps_the_provenance_of_the_file() -> None:
+@pytest.mark.parametrize("reading", [False, True])
+def test_add_history_appends_to_existing_and_keeps_its_creation(reading) -> None:
     made = {"history": ["made()"], "date_created": "2026-01-01T00:00:00Z", "muse_version": "0.1"}
     ds = xr.Dataset(attrs=made)
 
-    add_history(ds, {}, "read", reading=True)
+    add_history(ds, {}, "step", reading=reading)
 
-    assert _calls(ds) == ["made()", "read()"]
-    assert {key: ds.attrs[key] for key in ("date_created", "muse_version")} == {
-        "date_created": "2026-01-01T00:00:00Z",
-        "muse_version": "0.1",
-    }
-    assert "date_modified" not in ds.attrs
+    assert _calls(ds) == ["made()", "step()"]
+    assert (ds.attrs["date_created"], ds.attrs["muse_version"]) == ("2026-01-01T00:00:00Z", "0.1")
+    # A reader keeps the provenance of its file; any other step dates the change.
+    if reading:
+        assert "date_modified" not in ds.attrs
+    else:
+        assert STAMP.search(ds.attrs["history"][-1]).group(1) == ds.attrs["date_modified"]
 
 
 def test_add_history_stores_serializable_keyword_inputs(caplog) -> None:
@@ -165,19 +167,6 @@ def test_add_history_records_bare_name_without_inputs() -> None:
     assert not {"n", "x", "gain"} & set(ds.attrs)
 
 
-def test_add_history_appends_to_existing() -> None:
-    made = {"history": ["first()"], "date_created": "2026-01-01T00:00:00Z", "muse_version": "0.1"}
-    ds = xr.Dataset({"a": ("x", [1])}, attrs=made)
-
-    def demo(ds):
-        add_history(ds, locals(), demo)
-
-    demo(ds)
-    assert _calls(ds) == ["first()", "demo(ds=<Dataset of a>)"]
-    assert STAMP.search(ds.attrs["history"][-1]).group(1) == ds.attrs["date_modified"]
-    assert (ds.attrs["date_created"], ds.attrs["muse_version"]) == ("2026-01-01T00:00:00Z", "0.1")
-
-
 def test_a_history_entry_reads_no_array_from_its_file(tmp_path) -> None:
     xr.Dataset({"grid": ("x", np.arange(5.0), {"units": "K"})}).to_netcdf(tmp_path / "grid.nc")
 
@@ -185,16 +174,6 @@ def test_a_history_entry_reads_no_array_from_its_file(tmp_path) -> None:
         ds = _record(xr.Dataset(), weights=opened.grid)
 
     assert "weights=<array of shape (5,) K>" in ds.attrs["history"][0]
-
-
-def test_the_two_outputs_of_one_call_are_one_step_even_stamped_apart() -> None:
-    first = xr.Dataset(attrs={"history": ["load", "align() [2026-01-01T00:00:00Z muse 0.4.0]"]})
-    second = xr.Dataset(attrs={"history": ["load", "align() [2026-01-01T00:00:01Z muse 0.4.0]"]})
-    ds = xr.Dataset()
-
-    add_history(ds, {}, "synthesis", sources=(first, second))
-
-    assert _calls(ds) == ["load", "align()", "synthesis()"]
 
 
 def test_the_label_of_instrument_defaults_follows_every_value_and_the_values_alone(monkeypatch) -> None:
@@ -215,12 +194,13 @@ def test_the_label_of_instrument_defaults_follows_every_value_and_the_values_alo
 
 
 def test_add_history_nested_source_histories_merge_in_any_order() -> None:
-    loaded = xr.Dataset(attrs={"history": ["load"]})
-    transformed = xr.Dataset(attrs={"history": ["load", "transform"]})
+    # The two outputs of one call may be stamped a second apart: still one step.
+    loaded = xr.Dataset(attrs={"history": ["read", "load() [2026-01-01T00:00:00Z muse 0.4.0]"]})
+    transformed = xr.Dataset(attrs={"history": ["read", "load() [2026-01-01T00:00:01Z muse 0.4.0]", "transform"]})
     for sources in [(loaded, transformed), (transformed, loaded)]:
         ds = xr.Dataset()
         add_history(ds, {}, "demo", sources=sources)
-        assert _calls(ds) == ["load", "transform", "demo()"]
+        assert _calls(ds) == ["read", "load()", "transform", "demo()"]
 
 
 def test_update_attrs_rejects_provenance_updates() -> None:

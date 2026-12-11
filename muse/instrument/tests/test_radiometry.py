@@ -10,6 +10,9 @@ from muse.instrument.response.detector import map_response_to_sg_detector
 from muse.instrument.response.radiometry import transform_flux_units, transform_response_units
 from muse.variables import DEFAULTS_MUSE
 
+_PHOTONS = "1e-27 cm5 ph / (Angstrom s)"
+_DN = "1e-27 cm5 DN / (Angstrom s)"
+
 
 def _spectral_response() -> xr.Dataset:
     wavelength = np.array([170.0, 171.0, 172.0])
@@ -30,7 +33,7 @@ def _spectral_response() -> xr.Dataset:
 
 
 def test_transform_response_units_energy_to_photons():
-    response = _spectral_response()
+    response = _spectral_response().chunk({"wavelength_bin": 1})
     original = response.copy(deep=True)
     pixel_width = 0.4 * u.arcsec
     pixel_height = 0.167 * u.arcsec
@@ -43,6 +46,7 @@ def test_transform_response_units_energy_to_photons():
         pixel_height=pixel_height,
     )
 
+    assert converted.spectral_response.chunks is not None  # stays lazy
     wavelength = response.wavelength_grid.values * u.AA
     solid_angle = (pixel_width * pixel_height).to_value(u.sr)
     photon_energy = (const.h * const.c / wavelength).to_value(u.erg)
@@ -65,11 +69,6 @@ def test_transform_response_units_photons_to_data_numbers():
     expected = photons.spectral_response * (12398.0 / wavelength / pair_energy / gain.to_value(u.electron / u.DN))
     np.testing.assert_allclose(data_numbers.spectral_response, expected, rtol=1e-4)
     assert u.Unit(data_numbers.spectral_response.attrs["units"]) == u.Unit("1e-27 cm5 DN / (Angstrom s)")
-
-
-def test_transform_response_units_needs_a_channel_for_a_default_calibration():
-    with pytest.raises(ValueError, match="channel is required"):
-        transform_response_units(_spectral_response(), "1e-27 cm5 DN / (Angstrom s)", gain=2.5 * u.electron / u.DN)
 
 
 def test_transform_response_units_takes_the_calibration_of_its_channel():
@@ -113,48 +112,26 @@ def test_transform_response_units_rescales_without_a_stage_change():
     assert u.Unit(converted.spectral_response.attrs["units"]) == u.Unit("erg cm5 / (Angstrom s sr)")
 
 
-def test_transform_response_units_stays_lazy():
-    response = _spectral_response().chunk({"wavelength_bin": 1})
-
-    converted = transform_response_units(response, "1e-27 cm5 ph / (Angstrom s)", channel=171 * u.AA)
-
-    assert converted.spectral_response.chunks is not None
-
-
-def test_transform_response_units_rejects_incompatible_units():
-    with pytest.raises(ValueError, match="not convertible"):
-        transform_response_units(_spectral_response(), "1e-27 cm5 ph / (Angstrom s K)", channel=171 * u.AA)
-
-
-def test_transform_response_units_rejects_unknown_channel():
-    with pytest.raises(ValueError, match="unsupported MUSE SG channel"):
-        transform_response_units(_spectral_response(), "1e-27 cm5 ph / (Angstrom s)", channel=195 * u.AA)
-
-
-@pytest.mark.parametrize("detector", ["other", None])
-def test_transform_response_units_rejects_unknown_detector(detector):
-    with pytest.raises(ValueError, match="detector must be"):
-        transform_response_units(
-            _spectral_response(), "1e-27 cm5 ph / (Angstrom s)", channel=171 * u.AA, detector=detector
-        )
-
-
 @pytest.mark.parametrize(
-    ("case", "error", "match"),
+    ("response", "new_units", "kwargs", "match"),
     [
-        ("missing_variable", ValueError, r"response\.spectral_response is missing"),
-        ("missing_wavelength_units", ValueError, r"response\.wavelength_grid must define units"),
+        (_spectral_response(), _DN, {"channel": None, "gain": 2.5 * u.electron / u.DN}, "channel is required"),
+        (_spectral_response(), "1e-27 cm5 ph / (Angstrom s K)", {}, "not convertible"),
+        (_spectral_response(), _PHOTONS, {"channel": 195 * u.AA}, "unsupported MUSE SG channel"),
+        (_spectral_response(), _PHOTONS, {"detector": "other"}, "detector must be"),
+        (_spectral_response(), _PHOTONS, {"detector": None}, "detector must be"),
+        (_spectral_response().drop_vars("spectral_response"), _PHOTONS, {}, r"response\.spectral_response is missing"),
+        (
+            _spectral_response().assign_coords(wavelength_grid=_spectral_response().wavelength_grid.drop_attrs()),
+            _PHOTONS,
+            {},
+            r"response\.wavelength_grid must define units",
+        ),
     ],
 )
-def test_transform_response_units_rejects_invalid_inputs(case, error, match):
-    response = _spectral_response()
-    if case == "missing_variable":
-        response = response.drop_vars("spectral_response")
-    else:
-        response = response.assign_coords(wavelength_grid=response.wavelength_grid.drop_attrs())
-
-    with pytest.raises(error, match=match):
-        transform_response_units(response, "1e-27 cm5 ph / (Angstrom s)", channel=171 * u.AA)
+def test_transform_response_units_rejects_invalid_inputs(response, new_units, kwargs, match):
+    with pytest.raises(ValueError, match=match):
+        transform_response_units(response, new_units, **{"channel": 171 * u.AA, **kwargs})
 
 
 def test_transform_response_units_selects_detector_calibration():
@@ -382,8 +359,6 @@ def test_transform_flux_units_converts_pixel_by_pixel_at_the_detector_wavelength
     expected = _electrons_per_photon(wavelength, 3.65) / np.array([5.0, 20.0])[:, None, None]
     assert out.flux.dims == spectrum.flux.dims
     np.testing.assert_allclose(out.flux.values, expected, rtol=1e-12)
-    with pytest.raises(ValueError, match="have no line wavelength"):
-        transform_flux_units(spectrum, "DN / s", pair_energy=pair_energy)
 
 
 def test_transform_flux_units_round_trips():

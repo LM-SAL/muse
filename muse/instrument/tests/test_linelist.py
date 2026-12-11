@@ -1,6 +1,5 @@
 import os
 import warnings
-import contextlib
 from types import SimpleNamespace
 from pathlib import Path
 
@@ -21,94 +20,39 @@ from muse.instrument.atomic.linelist import (
 )
 from muse.tests.helpers import fake_effective_area, fake_line_list
 
-try:
-    import joblib
-except ImportError:  # pragma: no cover
-    joblib = None
-
 TEMPERATURE = [1e6] * u.K
 PRESSURE = [3e15] * u.K / u.cm**3
 
 
-@pytest.fixture(autouse=True)
-def _workers_in_this_process():
-    # no worker processes in the tests: joblib runs the groups one after the other here
-    with contextlib.nullcontext() if joblib is None else joblib.parallel_config(backend="sequential"):
-        yield
-
-
-def test_rejects_missing_density_and_pressure():
-    with pytest.raises(ValueError, match="Specify density or pressure"):
-        create_chianti_line_list(TEMPERATURE, wavelength_range=[170, 172] * u.AA)
-
-
-def test_rejects_both_density_and_pressure():
-    grid = [1e9] / u.cm**3
-    with pytest.raises(ValueError, match="mutually exclusive"):
-        create_chianti_line_list(TEMPERATURE, density=grid, pressure=grid, wavelength_range=[170, 172] * u.AA)
-
-
 @pytest.mark.parametrize(
-    ("temperature", "error", "error_type"),
+    ("arguments", "error_type", "error"),
     [
-        ([[1e6]] * u.K, "one-dimensional", TypeError),
-        ([] * u.K, "not be empty", ValueError),
-        ([1e6], "astropy.units.Quantity", TypeError),
-        ([np.nan] * u.K, "finite", ValueError),
-        ([0.0] * u.K, "positive", ValueError),
-        ([1e6] * u.m, "convertible", ValueError),
+        ({"pressure": None}, ValueError, "Specify density or pressure"),
+        ({"density": [1e9] / u.cm**3}, ValueError, "mutually exclusive"),
+        ({"temperature": [[1e6]] * u.K}, TypeError, "one-dimensional"),
+        ({"temperature": [] * u.K}, ValueError, "not be empty"),
+        ({"temperature": [1e6]}, TypeError, "astropy.units.Quantity"),
+        ({"temperature": [np.nan] * u.K}, ValueError, "finite"),
+        ({"temperature": [0.0] * u.K}, ValueError, "positive"),
+        ({"temperature": [1e6] * u.m}, ValueError, "convertible"),
+        ({"wavelength_range": None}, TypeError, "astropy.units.Quantity"),
+        ({"wavelength_range": [170] * u.AA}, ValueError, "exactly two"),
+        ({"wavelength_range": [170, np.nan] * u.AA}, ValueError, "finite"),
+        ({"wavelength_range": [172, 170] * u.AA}, ValueError, "in increasing order"),
+        ({"wavelength_range": [170, 172] * u.s}, ValueError, "convertible"),
+        ({"element_list": ["fe"], "ion_list": ["fe_9"]}, ValueError, "mutually exclusive"),
+        ({"ion_list": []}, ValueError, "non-empty"),
+        ({"ion_list": ["Fe IX"]}, ValueError, "invalid ion_list"),
+        ({"minimum_abundance": None}, ValueError, "Specify minimum_abundance"),
+        ({"minimum_abundance": True}, TypeError, "real number"),
+        ({"minimum_abundance": 0}, ValueError, "finite and positive"),
+        ({"minimum_abundance": np.inf}, ValueError, "finite and positive"),
     ],
 )
-def test_rejects_invalid_temperature(temperature, error, error_type):
+def test_rejects_invalid_arguments(arguments, error_type, error):
+    valid = {"temperature": TEMPERATURE, "pressure": PRESSURE, "wavelength_range": [170, 172] * u.AA}
     with pytest.raises(error_type, match=error):
-        create_chianti_line_list(temperature, pressure=PRESSURE, wavelength_range=[170, 172] * u.AA, ion_list=["fe_9"])
-
-
-@pytest.mark.parametrize(
-    ("wavelength_range", "error", "error_type"),
-    [
-        (None, "astropy.units.Quantity", TypeError),
-        ([170] * u.AA, "exactly two", ValueError),
-        ([170, np.nan] * u.AA, "finite", ValueError),
-        ([172, 170] * u.AA, "in increasing order", ValueError),
-        ([170, 172] * u.s, "convertible", ValueError),
-    ],
-)
-def test_rejects_invalid_wavelength_range(wavelength_range, error, error_type):
-    with pytest.raises(error_type, match=error):
-        create_chianti_line_list(TEMPERATURE, pressure=PRESSURE, wavelength_range=wavelength_range, ion_list=["fe_9"])
-
-
-@pytest.mark.parametrize(
-    ("kwargs", "error"),
-    [
-        ({"element_list": ["fe"], "ion_list": ["fe_9"]}, "mutually exclusive"),
-        ({"ion_list": []}, "non-empty"),
-        ({"ion_list": ["Fe IX"]}, "invalid ion_list"),
-    ],
-)
-def test_rejects_invalid_species_selection(kwargs, error):
-    with pytest.raises(ValueError, match=error):
-        create_chianti_line_list(TEMPERATURE, pressure=PRESSURE, wavelength_range=[170, 172] * u.AA, **kwargs)
-
-
-@pytest.mark.parametrize(
-    ("minimum_abundance", "error", "error_type"),
-    [
-        (None, "Specify minimum_abundance", ValueError),
-        (True, "real number", TypeError),
-        (0, "finite and positive", ValueError),
-        (np.inf, "finite and positive", ValueError),
-    ],
-)
-def test_rejects_invalid_minimum_abundance(minimum_abundance, error, error_type):
-    with pytest.raises(error_type, match=error):
-        create_chianti_line_list(
-            TEMPERATURE,
-            pressure=PRESSURE,
-            wavelength_range=[170, 172] * u.AA,
-            minimum_abundance=minimum_abundance,
-        )
+        create_chianti_line_list(**{**valid, **arguments})
 
 
 def test_converts_units_for_chianti(monkeypatch):
@@ -192,10 +136,7 @@ try:
 except ImportError:  # pragma: no cover
     fiasco = None
 
-needs_fiasco_line_lists = pytest.mark.skipif(
-    fiasco is None or not hasattr(fiasco.IonCollection, "build_line_list"),
-    reason="fiasco with IonCollection.build_line_list is not installed",
-)
+needs_fiasco = pytest.mark.skipif(fiasco is None, reason="fiasco is not installed")
 
 
 @pytest.fixture
@@ -210,10 +151,9 @@ def controlled_ions(monkeypatch):
     """
 
     class Ion:
-        def __init__(self, name, temperature, *, abundance="controlled_abundance", **_kwargs) -> None:
+        def __init__(self, _name, temperature, *, abundance="controlled_abundance", **_kwargs) -> None:
             self.temperature = temperature.to(u.K)
             self.abundance = 1e-4
-            self._ion_name = name
             self.ion_name = "Fe 9"
             self.ion_name_roman = "Fe IX"
             self.atomic_number = 26
@@ -246,7 +186,7 @@ def controlled_ions(monkeypatch):
     monkeypatch.setattr(fiasco, "list_ions", lambda **_kwargs: ["Fe 9"])
 
 
-@needs_fiasco_line_lists
+@needs_fiasco
 @pytest.mark.usefixtures("controlled_ions")
 def test_fiasco_line_list_has_the_chianti_layout(temperature):
     pressure = [3e14, 1e15] * u.K / u.cm**3
@@ -286,7 +226,7 @@ def test_fiasco_line_list_has_the_chianti_layout(temperature):
     assert float(line_list.logT_peak.isel(pressure=0, transition=0)) == pytest.approx(6.0, abs=0.26)
 
 
-@needs_fiasco_line_lists
+@needs_fiasco
 @pytest.mark.usefixtures("controlled_ions")
 def test_fiasco_line_list_density_grid_and_range_units(temperature):
     density = [1e9] * u.cm**-3
@@ -300,7 +240,7 @@ def test_fiasco_line_list_density_grid_and_range_units(temperature):
     assert line_list.attrs["abundance"] == "sun_coronal_2021_chianti"
 
 
-@needs_fiasco_line_lists
+@needs_fiasco
 @pytest.mark.usefixtures("controlled_ions")
 def test_fiasco_line_list_rejects_bad_inputs(temperature, monkeypatch):
     pressure = [3e14] * u.K / u.cm**3
@@ -315,7 +255,7 @@ def test_fiasco_line_list_rejects_bad_inputs(temperature, monkeypatch):
         create_fiasco_line_list(temperature, pressure=pressure, wavelength_range=[170, 175] * u.AA)
 
 
-@pytest.mark.skipif(fiasco is None, reason="fiasco is not installed")
+@needs_fiasco
 def test_fiasco_line_list_refuses_a_fiasco_below_the_minimum_version(temperature, monkeypatch):
     monkeypatch.setattr(fiasco, "__version__", "0.8.3")
     with pytest.raises(ImportError, match=r"0\.9\.0 or later is required, found 0\.8\.3"):
@@ -335,17 +275,18 @@ def _levels_of(group):
 
 
 def test_map_ion_groups_hands_out_single_ions_with_the_most_levels_first():
-    pytest.importorskip("joblib")
+    joblib = pytest.importorskip("joblib")
     # A free worker takes the next ion, so the costly ones spread out; an ion without data has no levels.
     ions = [SimpleNamespace(n_levels=levels) for levels in (3, 0, 40, 7)]
 
-    assert linelist._map_ion_groups(_levels_of, ions, 2, single_ions=True) == [[40], [7], [3], [0]]
+    with joblib.parallel_config(backend="sequential"):
+        assert linelist._map_ion_groups(_levels_of, ions, 2, single_ions=True) == [[40], [7], [3], [0]]
 
 
 @pytest.mark.chianti
 def test_fiasco_line_list_is_the_same_for_any_number_of_workers():
     fiasco = pytest.importorskip("fiasco")
-    pytest.importorskip("joblib")
+    joblib = pytest.importorskip("joblib")
     if not Path(fiasco.defaults["hdf5_dbase_root"]).is_file():
         pytest.skip("fiasco's HDF5 database is not available")
     kwargs = {
@@ -356,7 +297,7 @@ def test_fiasco_line_list_is_the_same_for_any_number_of_workers():
     temperature = 10 ** np.array([5.8, 6.0]) * u.K
 
     serial = create_fiasco_line_list(temperature, workers=1, **kwargs)
-    # The module's fixture makes joblib run in this process; here the groups must run in worker processes.
+    # Here the groups must run in worker processes, whatever backend joblib is set to.
     with joblib.parallel_config(backend="loky"):
         parallel = create_fiasco_line_list(temperature, workers=2, **kwargs)
 
@@ -372,12 +313,13 @@ def test_map_ion_groups_rejects_a_worker_count_below_one():
 
 
 def test_map_ion_groups_counts_the_allocation_not_the_machine(monkeypatch):
-    pytest.importorskip("joblib")
+    joblib = pytest.importorskip("joblib")
     monkeypatch.setattr(os, "process_cpu_count", lambda: 2)
     monkeypatch.setattr(os, "cpu_count", lambda: 64)
     # Two groups, as the two usable CPUs give (the machine's 64 would give five), every second
     # ion to each, as neighbors are the ions of one element.
-    assert sorted(linelist._map_ion_groups(_group_plus, [1, 2, 3, 4, 5], -1, 10)) == [[11, 13, 15], [12, 14]]
+    with joblib.parallel_config(backend="sequential"):
+        assert sorted(linelist._map_ion_groups(_group_plus, [1, 2, 3, 4, 5], -1, 10)) == [[11, 13, 15], [12, 14]]
 
 
 def _he_fe_line_list():

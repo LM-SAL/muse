@@ -6,27 +6,18 @@ from muse.synthesis._backends import _resolve_backend, _resolve_device
 
 
 @pytest.mark.parametrize(
-    ("device", "backend", "match"),
+    ("device", "backend", "missing", "match"),
     [
-        (None, "cupy", "Unknown backend"),
-        ("cpu", "numpy", "numpy backend does not support device"),
+        (None, "cupy", (), "Unknown backend"),
+        ("cpu", "numpy", (), "numpy backend does not support device"),
+        (None, "torch", ("torch", "psutil"), "Torch is not installed"),
+        (None, "torch", ("psutil",), r"pip install muse\[torch\]"),
     ],
 )
-def test_resolve_backend_rejects(device, backend, match) -> None:
+def test_resolve_backend_rejects(device, backend, missing, match, monkeypatch) -> None:
+    monkeypatch.setattr(importlib.util, "find_spec", lambda name, *_: None if name in missing else object())
     with pytest.raises(ValueError, match=match):
         _resolve_backend(device, backend)
-
-
-def test_resolve_backend_accelerator_not_installed_raises(monkeypatch) -> None:
-    monkeypatch.setattr(importlib.util, "find_spec", lambda *_: None)
-    with pytest.raises(ValueError, match="Torch is not installed"):
-        _resolve_backend(backend="torch")
-
-
-def test_resolve_backend_without_psutil_points_at_the_extra(monkeypatch) -> None:
-    monkeypatch.setattr(importlib.util, "find_spec", lambda name, *_: None if name == "psutil" else object())
-    with pytest.raises(ValueError, match=r"pip install muse\[torch\]"):
-        _resolve_backend(backend="torch")
 
 
 def test_resolve_device_resolves_a_name_and_auto() -> None:

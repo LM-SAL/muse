@@ -12,34 +12,16 @@ import astropy.units as u
 from muse.instrument import align_response_and_vdem
 from muse.instrument.response import io
 from muse.instrument.response.io import read_response, read_responses, save_response, save_spectral_response
-from muse.tests.helpers import fake_response, fake_response_file_contents, fake_vdem
-
-pytestmark = [
-    pytest.mark.filterwarnings("ignore::zarr.errors.UnstableSpecificationWarning"),
-    pytest.mark.filterwarnings("ignore::zarr.errors.ZarrUserWarning"),
-    pytest.mark.filterwarnings("ignore:numpy.ndarray size changed:RuntimeWarning"),
-    pytest.mark.filterwarnings("ignore:Setting the shape on a NumPy array:DeprecationWarning"),
-]
+from muse.tests.helpers import fake_response, fake_response_file_contents
+from muse.utils.utils import _open_dataset_file
 
 
 def _write(ds: xr.Dataset, path, fmt: str) -> str:
     if fmt == "nc":
         ds.to_netcdf(path)
     else:
-        ds.to_zarr(path)
+        ds.to_zarr(path, consolidated=False)
     return str(path)
-
-
-def _open(path, fmt: str) -> xr.Dataset:
-    if fmt == "zarr":
-        return xr.open_zarr(path, consolidated=False)
-    return xr.open_dataset(path)
-
-
-@pytest.fixture
-def response_path(tmp_path):
-    # For tests that read an unmodified response file, whatever its on-disk format.
-    return _write(fake_response_file_contents(), tmp_path / "resp.nc", "nc")
 
 
 def _small_response() -> xr.Dataset:
@@ -57,7 +39,7 @@ def test_save_response_roundtrip_uses_default_chunks(tmp_path, fmt) -> None:
 
     save_response(response, path)
 
-    with _open(path, fmt) as source:
+    with _open_dataset_file(path) as source:
         encoding = source.detector_response.encoding
         chunks = encoding["chunks" if fmt == "zarr" else "chunksizes"]
         if fmt == "zarr":
@@ -145,22 +127,12 @@ def test_overlapping_saves_keep_the_first_completed_response(tmp_path, monkeypat
 
 
 @pytest.mark.parametrize(
-    ("case", "error", "match"),
-    [
-        ("missing_variable", ValueError, "must contain detector_response"),
-        ("bad_suffix", ValueError, "must end in"),
-    ],
+    ("dropped", "name", "match"),
+    [("detector_response", "response.nc", "must contain detector_response"), ([], "response.txt", "must end in")],
 )
-def test_save_response_validates_the_response(tmp_path, case, error, match) -> None:
-    response = fake_response()
-    path = tmp_path / "response.nc"
-    if case == "missing_variable":
-        response = response.drop_vars("detector_response")
-    else:
-        path = tmp_path / "response.txt"
-
-    with pytest.raises(error, match=match):
-        save_response(response, path)
+def test_save_response_validates_the_response(tmp_path, response, dropped, name, match) -> None:
+    with pytest.raises(ValueError, match=match):
+        save_response(response.drop_vars(dropped), tmp_path / name)
 
 
 def test_read_response_roundtrip_selects_axes(tmp_path) -> None:
@@ -230,15 +202,19 @@ def test_read_response_normalizes_slit_labels(tmp_path) -> None:
         read_response(path, number_of_slits=True)
 
 
-@pytest.mark.parametrize("dropped", ["logT", "doppler_velocity", "line_wavelength"])
-def test_read_response_requires_the_resampling_coordinates(tmp_path, dropped) -> None:
-    # A response without logT or doppler_velocity cannot be resampled or contracted, so it must
-    # be rejected on load rather than failing somewhere downstream.
-    src = fake_response_file_contents().drop_vars(dropped)
-    path = _write(src, tmp_path / "resp.nc", "nc")
-
-    with pytest.raises(ValueError, match=rf"response\.{dropped} is missing"):
-        read_response(path)
+@pytest.mark.parametrize(
+    ("contents", "match"),
+    [
+        (fake_response_file_contents().drop_vars("logT"), r"response\.logT is missing"),
+        (fake_response_file_contents().drop_vars("doppler_velocity"), r"response\.doppler_velocity is missing"),
+        (fake_response_file_contents().drop_vars("line_wavelength"), r"response\.line_wavelength is missing"),
+        (fake_response_file_contents().rename({"detector_response": "SG_resp"}), "legacy MUSE names"),
+    ],
+)
+def test_read_response_refuses_a_file_not_in_its_layout(tmp_path, contents, match) -> None:
+    # On load, rather than failing somewhere downstream.
+    with pytest.raises(ValueError, match=match):
+        read_response(_write(contents, tmp_path / "resp.nc", "nc"))
 
 
 def test_read_response_eager_zarr_is_not_dask_backed(tmp_path) -> None:
@@ -297,9 +273,10 @@ def test_read_response_takes_the_gain_and_pair_energy_of_the_file(tmp_path) -> N
         ([7.0001], "no overlap"),  # past the end by more than a few float32 rounding steps
     ],
 )
-def test_read_response_validates_the_logT_axis(response_path, logT, match) -> None:
+def test_read_response_validates_the_logT_axis(tmp_path, logT, match) -> None:
+    path = _write(fake_response_file_contents(), tmp_path / "resp.nc", "nc")
     with pytest.raises(ValueError, match=match):
-        read_response(response_path, logT=np.array(logT, dtype=float) * u.dex(u.K))
+        read_response(path, logT=np.array(logT, dtype=float) * u.dex(u.K))
 
 
 @pytest.mark.parametrize(
@@ -354,13 +331,6 @@ def test_read_response_selects_a_grid_rounded_to_float32(tmp_path) -> None:
     np.testing.assert_array_equal(response.doppler_velocity.values, rounded)
     # Interpolation would move each value off its sample.
     np.testing.assert_array_equal(response.detector_response, stated.detector_response)
-
-
-def test_read_response_names_the_legacy_layout(tmp_path) -> None:
-    legacy = fake_response_file_contents().rename({"detector_response": "SG_resp"})
-    path = _write(legacy, tmp_path / "resp.nc", "nc")
-    with pytest.raises(ValueError, match="legacy MUSE names"):
-        read_response(path)
 
 
 def _line_file(line: str, wavelength: float, channel: int) -> xr.Dataset:
@@ -422,18 +392,6 @@ def test_read_responses_concatenates_lines(tmp_path) -> None:
     assert "date_created" not in resp.attrs
 
 
-def test_read_responses_rejects_misaligned_grids(tmp_path) -> None:
-    # join="exact" in the line concat must refuse responses on different
-    # logT/doppler_velocity grids (when no target grid is given) instead of silently
-    # outer-joining them with NaN fill.
-    _write(fake_response_file_contents(), tmp_path / "a.nc", "nc")
-    shifted = _line_file("Fe XV 284.163", 284.163, 284)
-    _write(shifted.assign_coords(doppler_velocity=shifted.doppler_velocity + 5.0), tmp_path / "b.nc", "nc")
-
-    with pytest.raises(ValueError, match=r"align|exact"):
-        read_responses([tmp_path / "a.nc", tmp_path / "b.nc"])
-
-
 def test_read_responses_refuses_a_line_of_a_channel_that_two_files_hold(tmp_path) -> None:
     # the continuum components have one name in every channel, so a line is told by its channel too
     paths = [
@@ -446,48 +404,51 @@ def test_read_responses_refuses_a_line_of_a_channel_that_two_files_hold(tmp_path
         read_responses(paths)
 
 
-def test_read_responses_reads_files_of_one_run_and_one_unit(tmp_path) -> None:
-    one_channel = fake_response_file_contents().assign_coords(channel=171)  # one channel for every line
-    paths = [_write(one_channel, tmp_path / "a.nc", "nc")]
-    paths.append(
-        _write(fake_response_file_contents().assign_attrs(instrument_defaults="custom 1"), tmp_path / "b.nc", "nc")
+def test_read_responses_broadcasts_one_channel_and_converts_a_gain_coordinate(tmp_path) -> None:
+    contents = fake_response_file_contents().assign_coords(
+        channel=171, gain=("line", [0.012], {"units": "1000 electron / DN"})
     )
-    in_dn = fake_response_file_contents()
-    in_dn.detector_response.attrs["units"] = "1e-27 cm5 DN / s"
-    paths.append(_write(in_dn, tmp_path / "c.nc", "nc"))
 
-    assert read_responses([paths[0]]).channel.dims == ("line",)
-    with pytest.raises(ValueError, match="different instrument defaults"):
-        read_responses(paths[:2])
-    with pytest.raises(ValueError, match="different units"):
-        read_responses([paths[0], paths[2]])
+    response = read_responses([_write(contents, tmp_path / "a.zarr", "zarr")])
+
+    assert response.channel.dims == ("line",)
+    assert response.gain.values.tolist() == [12.0]
 
 
-def test_read_responses_takes_a_gain_coordinate_in_electron_per_dn_and_wants_a_file(tmp_path) -> None:
-    in_kilo = fake_response_file_contents().assign_coords(gain=("line", [0.012], {"units": "1000 electron / DN"}))
-
-    assert read_responses([_write(in_kilo, tmp_path / "a.zarr", "zarr")]).gain.values.tolist() == [12.0]
-    with pytest.raises(ValueError, match="pass at least one response file"):
-        read_responses([])
-
-
-def test_read_responses_refuses_a_file_without_a_channel(tmp_path) -> None:
-    path = _write(fake_response_file_contents().drop_vars("channel"), tmp_path / "a.zarr", "zarr")
-
-    with pytest.raises(ValueError, match="has no channel coordinate"):
-        read_responses([path])
+_IN_DN = fake_response_file_contents().assign(
+    detector_response=lambda ds: ds.detector_response.assign_attrs(units="1e-27 cm5 DN / s")
+)
+_SHIFTED = _line_file("Fe XV 284.163", 284.163, 284).assign_coords(
+    doppler_velocity=lambda ds: ds.doppler_velocity + 5.0
+)
 
 
-def test_read_responses_refuses_a_channel_summed_file(tmp_path) -> None:
-    response = fake_response_file_contents().swap_dims(line="channel").drop_vars("line")
-    path = _write(response, tmp_path / "channels.nc", "nc")
-    with pytest.raises(ValueError, match="use read_response for a channel-summed file"):
-        read_responses([path])
+@pytest.mark.parametrize(
+    ("files", "match"),
+    [
+        ([], "pass at least one response file"),
+        ([fake_response_file_contents().drop_vars("channel")], "has no channel coordinate"),
+        (
+            [fake_response_file_contents().swap_dims(line="channel").drop_vars("line")],
+            "use read_response for a channel-summed file",
+        ),
+        (
+            [fake_response_file_contents(), fake_response_file_contents().assign_attrs(instrument_defaults="custom 1")],
+            "different instrument defaults",
+        ),
+        ([fake_response_file_contents(), _IN_DN], "different units"),
+        # join="exact" refuses files on different grids instead of filling the gaps with NaN
+        ([fake_response_file_contents(), _SHIFTED], r"align|exact"),
+    ],
+)
+def test_read_responses_refuses_files_it_cannot_concatenate(tmp_path, files, match) -> None:
+    paths = [_write(contents, tmp_path / f"{index}.nc", "nc") for index, contents in enumerate(files)]
+    with pytest.raises(ValueError, match=match):
+        read_responses(paths)
 
 
-def test_align_response_and_vdem_honors_custom_coord_methods() -> None:
-    response = fake_response().isel(logT=[0, 2, 5, 6], doppler_velocity=[0, 2, 4, 8])
-    vdem = fake_vdem()
+def test_align_response_and_vdem_honors_custom_coord_methods(response, vdem) -> None:
+    response = response.isel(logT=[0, 2, 5, 6], doppler_velocity=[0, 2, 4, 8])
     nearest = {"logT": ("nearest", u.dex(u.K)), "doppler_velocity": ("nearest", u.km / u.s)}
 
     nearest_response, nearest_vdem = align_response_and_vdem(response, vdem, coordinate_methods=nearest)
@@ -499,9 +460,8 @@ def test_align_response_and_vdem_honors_custom_coord_methods() -> None:
     assert not np.allclose(nearest_response.detector_response, default_response.detector_response)
 
 
-def test_align_response_and_vdem_trims_both_outputs_to_overlap() -> None:
-    response = fake_response().isel(logT=slice(1, -1), doppler_velocity=slice(1, -1))
-    vdem = fake_vdem()
+def test_align_response_and_vdem_trims_both_outputs_to_overlap(response, vdem) -> None:
+    response = response.isel(logT=slice(1, -1), doppler_velocity=slice(1, -1))
 
     matched_response, matched_vdem = align_response_and_vdem(response, vdem)
 
@@ -511,9 +471,7 @@ def test_align_response_and_vdem_trims_both_outputs_to_overlap() -> None:
     xr.testing.assert_equal(matched_response.doppler_velocity, matched_vdem.doppler_velocity)
 
 
-def test_align_response_and_vdem_normalizes_equivalent_velocity_units() -> None:
-    response = fake_response()
-    vdem = fake_vdem()
+def test_align_response_and_vdem_normalizes_equivalent_velocity_units(response, vdem) -> None:
     velocity = xr.DataArray(
         vdem.doppler_velocity.values * 1000,
         dims="doppler_velocity",
@@ -528,9 +486,9 @@ def test_align_response_and_vdem_normalizes_equivalent_velocity_units() -> None:
     assert matched_vdem.sizes["doppler_velocity"] == vdem.sizes["doppler_velocity"]
 
 
-def test_align_response_and_vdem_preserves_inputs_lineage_and_laziness() -> None:
-    response = fake_response().assign_attrs(history=["response()"]).chunk({"logT": 2})
-    vdem = fake_vdem().assign_attrs(history=["vdem()"]).chunk({"logT": 2})
+def test_align_response_and_vdem_preserves_inputs_lineage_and_laziness(response, vdem) -> None:
+    response = response.assign_attrs(history=["response()"]).chunk({"logT": 2})
+    vdem = vdem.assign_attrs(history=["vdem()"]).chunk({"logT": 2})
     response_before = response.copy()
     vdem_before = vdem.copy()
 
@@ -546,9 +504,9 @@ def test_align_response_and_vdem_preserves_inputs_lineage_and_laziness() -> None
     assert matched_vdem.attrs["history"][-1].startswith("align_response_and_vdem(")
 
 
-def test_align_response_and_vdem_requires_coordinates() -> None:
+def test_align_response_and_vdem_requires_coordinates(response, vdem) -> None:
     with pytest.raises(ValueError, match=r"response\.logT is missing"):
-        align_response_and_vdem(fake_response().drop_vars("logT"), fake_vdem())
+        align_response_and_vdem(response.drop_vars("logT"), vdem)
 
 
 def test_save_spectral_response_validates_the_response_and_the_destination(tmp_path):

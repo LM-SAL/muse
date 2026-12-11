@@ -28,12 +28,9 @@ def test_create_effective_area_layout():
     np.testing.assert_array_equal(effective_area.contamination, 0.9)
 
 
-def test_create_effective_area_refuses_a_decreasing_wavelength():
+def test_create_effective_area_takes_one_curve_of_one_channel():
     with pytest.raises(ValueError, match="increasing"):
         create_effective_area(np.ones(5) * u.cm**2, WAVELENGTH[::-1], channel=94 * u.AA)
-
-
-def test_create_effective_area_takes_one_curve_of_one_channel():
     # A (channel, wavelength) table is refused: reshaped into one curve it would be scrambled.
     with pytest.raises(ValueError, match="area must have one value per wavelength"):
         create_effective_area(np.ones((2, 5)) * u.cm**2, WAVELENGTH, channel=171 * u.AA)
